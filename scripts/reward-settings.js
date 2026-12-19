@@ -2,6 +2,31 @@ import { MODULE_ID, RANKS, TALENTS } from "./config.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const pendingDrops = new WeakMap();
+const DEFAULT_ITEM_ICON = "icons/svg/item-bag.svg";
+
+function isRewardItem(item) {
+  return item?.documentName === "Item" && item.parent?.documentName !== "Actor";
+}
+
+function displayReward(slot, item, hasValue) {
+  const image = slot.querySelector("[data-reward-image]");
+  const name = slot.querySelector("[data-reward-name]");
+  image.hidden = !item;
+  if (item) image.src = item.img || DEFAULT_ITEM_ICON;
+  name.textContent = item?.name ?? game.i18n.localize(
+    hasValue ? "THR.Rewards.Unavailable" : "THR.Rewards.EmptySlot"
+  );
+}
+
+async function resolveReward(uuid) {
+  try {
+    const item = await fromUuid(uuid);
+    return isRewardItem(item) ? item : null;
+  } catch (error) {
+    console.error(`${MODULE_ID} | Unable to resolve reward ${uuid}`, error);
+    return null;
+  }
+}
 
 export const REWARD_SETTING = "rankRewards";
 export const MAX_REWARD_CHOICES = 8;
@@ -23,6 +48,17 @@ export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async _prepareContext() {
     const rewards = game.settings.get(MODULE_ID, REWARD_SETTING);
+    const uuids = new Set();
+    for (const talent of TALENTS) {
+      for (const rank of RANKS) {
+        for (const uuid of rewards[talent.id]?.[`r${rank.index}`] ?? []) {
+          if (uuid) uuids.add(uuid);
+        }
+      }
+    }
+    const items = new Map(await Promise.all(
+      [...uuids].map(async (uuid) => [uuid, await resolveReward(uuid)])
+    ));
     return {
       choiceNumbers: Array.from({ length: MAX_REWARD_CHOICES }, (_, index) => index + 1),
       talents: TALENTS.map((talent, index) => ({
@@ -30,10 +66,18 @@ export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
         selected: index === 0,
         ranks: RANKS.map((rank) => ({
           ...rank,
-          choices: Array.from({ length: MAX_REWARD_CHOICES }, (_, choice) => ({
-            value: rewards[talent.id]?.[`r${rank.index}`]?.[choice] ?? "",
-            choice: choice + 1
-          }))
+          choices: Array.from({ length: MAX_REWARD_CHOICES }, (_, choice) => {
+            const value = rewards[talent.id]?.[`r${rank.index}`]?.[choice] ?? "";
+            const item = items.get(value);
+            return {
+              value,
+              choice: choice + 1,
+              name: item?.name ?? game.i18n.localize(
+                value ? "THR.Rewards.Unavailable" : "THR.Rewards.EmptySlot"
+              ),
+              img: item ? item.img || DEFAULT_ITEM_ICON : null
+            };
+          })
         }))
       }))
     };
@@ -64,6 +108,32 @@ export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
         pending.then(() => this._pendingRewardDrops.delete(pending));
         return pending;
       });
+      root.addEventListener("change", (event) => {
+        const input = event.target.closest("[data-reward-input]");
+        if (!input) return;
+        const slot = input.closest("[data-reward-slot]");
+        const uuid = input.value.trim();
+        const token = {};
+        pendingDrops.set(input, token);
+        if (!uuid) {
+          displayReward(slot, null, false);
+          return;
+        }
+        resolveReward(uuid).then((item) => {
+          if (pendingDrops.get(input) === token && input.value.trim() === uuid) {
+            displayReward(slot, item, true);
+          }
+        });
+      });
+      root.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-reward-clear]");
+        if (!button) return;
+        const slot = button.closest("[data-reward-slot]");
+        const input = slot.querySelector("[data-reward-input]");
+        pendingDrops.delete(input);
+        input.value = "";
+        displayReward(slot, null, false);
+      });
     }
   }
 
@@ -88,11 +158,14 @@ export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
     } catch (error) {
       console.error(`${MODULE_ID} | Unable to resolve dropped reward ${data.uuid}`, error);
     }
-    if (item?.documentName !== "Item" || item.parent?.documentName === "Actor") {
+    if (!isRewardItem(item)) {
       ui.notifications.warn(game.i18n.localize("THR.Rewards.InvalidDrop"));
       return;
     }
-    if (pendingDrops.get(input) === token && input.value === originalValue) input.value = data.uuid;
+    if (pendingDrops.get(input) === token && input.value === originalValue) {
+      input.value = data.uuid;
+      displayReward(slot, item, true);
+    }
   }
 
   static async save() {
