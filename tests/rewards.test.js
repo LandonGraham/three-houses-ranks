@@ -65,7 +65,14 @@ function actor(rank = "E") {
     },
     async update(updates) {
       for (const [path, value] of Object.entries(updates)) {
-        await this.setFlag(MODULE, path.replace(`flags.${MODULE}.`, ""), value);
+        const keys = path.replace(`flags.${MODULE}.`, "").split(".");
+        const last = keys.at(-1);
+        if (last.startsWith("-=")) {
+          const parent = this.getFlag(MODULE, keys.slice(0, -1).join("."));
+          if (parent) delete parent[last.slice(2)];
+        } else {
+          await this.setFlag(MODULE, keys.join("."), value);
+        }
       }
     },
     async createEmbeddedDocuments(type, documents) {
@@ -125,7 +132,7 @@ test("opening a sheet during starting rewards processes deferred choices afterwa
   assert.deepEqual(character.items.map((item) => item.data.name), ["Item.sword", "Item.fire"]);
 });
 
-test("rank jumps grant one choice per reached row, and claims survive lowering and deletion", async () => {
+test("rank jumps regrant deleted rewards, but retain rewards that still exist", async () => {
   reset();
   const character = actor();
   source("Item.eplus");
@@ -139,11 +146,44 @@ test("rank jumps grant one choice per reached row, and claims survive lowering a
   assert.equal(prompts.length, 1);
   assert.deepEqual(prompts[0].items.map((item) => item.type), ["spell", "weapon"]);
 
-  character.items.length = 0;
+  character.items.splice(1, 1);
   await editTalentField(character, "swords", "rank", "E");
+  assert.equal(character.items.length, 1);
+  selected.push("Item.spell");
   await editTalentField(character, "swords", "rank", "D+");
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.eplus", "Item.spell"]);
+  assert.equal(prompts.length, 2);
+  assert.equal(character.getFlag(MODULE, "rewardClaims.swords.r3"), "Item.spell");
+});
+
+test("a deleted reward is regranted on promotion after demotion", async () => {
+  reset();
+  const character = actor();
+  source("Item.reward");
+  rewards = { swords: { r1: ["Item.reward"] } };
+  await character.setFlag(MODULE, "talents.swords", { rank: "E", allocated: 1, cost: 1 });
+  await promoteTalent(character, "swords");
+  assert.equal(character.items.length, 1);
+  await editTalentField(character, "swords", "rank", "E");
+  character.items.length = 0;
+  await character.setFlag(MODULE, "talents.swords", { rank: "E", allocated: 1, cost: 1 });
+  await promoteTalent(character, "swords");
+  assert.equal(character.items.length, 1);
+  assert.equal(character.items[0].data.name, "Item.reward");
+  await claimRewards(character);
+  assert.equal(character.items.length, 1);
+});
+
+test("deleting an item without recrossing its rank does not regrant it", async () => {
+  reset();
+  const character = actor();
+  source("Item.reward");
+  rewards = { swords: { r1: ["Item.reward"] } };
+  await editTalentField(character, "swords", "rank", "E+");
+  character.items.length = 0;
+  await claimRewards(character);
+  await editTalentField(character, "swords", "rank", "D");
   assert.equal(character.items.length, 0);
-  assert.equal(prompts.length, 1);
 });
 
 test("promotion grants rewards and a deferred choice can be claimed later", async () => {

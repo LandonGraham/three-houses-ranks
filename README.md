@@ -35,11 +35,12 @@ settings does not automatically modify all actors. Use **Claim rank rewards** on
 Talents tab to retry a deferred choice or failed grant, or to check settings changes
 while the sheet is already open.
 
-Each talent/rank grants at most one reward, even if its choices change later or its
-rank is lowered and raised again. Previously granted items remain on the actor. If a
-source is unavailable or an item cannot be created, the reward remains unclaimed and
-an error is shown. Avoid claiming rewards on the same actor from multiple clients at
-the same time.
+Each talent/rank grants one reward, even if its choices change later. Lowering a rank
+does not remove rewards. If a reward item is manually deleted, lowering and then
+raising the talent past that rank makes the reward available again; an item still
+on the actor is not duplicated. If a source is unavailable or an item cannot be
+created, the reward remains unclaimed and an error is shown. Avoid claiming rewards
+on the same actor from multiple clients at the same time.
 
 ## Rank costs
 | E | E+ | D | D+ | C | C+ | B | B+ | A | A+ |
