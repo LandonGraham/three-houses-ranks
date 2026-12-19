@@ -16,6 +16,9 @@ import { api } from "./api.js";
 // "init": the earliest point where settings can be registered.
 Hooks.once("init", () => {
   registerSettings();
+  CONFIG.DND5E.featureTypes.threeHousesRanksEarnableSkill = {
+    label: "THR.FeatureType.EarnableSkill"
+  };
 });
 
 // "setup": the dnd5e system is loaded, so its sheet classes exist and we can
