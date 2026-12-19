@@ -31,9 +31,11 @@ import {
   editTalentField
 } from "./actor-data.js";
 import { AllocationApp } from "./allocation-app.js";
+import { claimRewards } from "./rewards.js";
 
 // The internal name of our tab (used for the tab button and the template part).
 const TAB_ID = "three-houses-talents";
+const openedSheets = new WeakSet();
 
 // ---------------------------------------------------------------------------
 // 1. Register the tab on the sheet classes
@@ -74,6 +76,7 @@ export function registerSheetTab() {
 
   // Every time any actor sheet draws, hook our click/change listeners in.
   Hooks.on("renderActorSheetV2", onRenderSheet);
+  Hooks.on("closeActorSheetV2", (sheet) => openedSheets.delete(sheet));
 }
 
 // Is the sheet currently in edit mode? (dnd5e has a play mode and an edit
@@ -149,6 +152,10 @@ function onRenderSheet(sheet, html) {
   // Find our tab's content in the freshly drawn sheet.
   const root = html.querySelector(`[data-application-part="${TAB_ID}"]`);
   if (!root) return;
+  if (sheet.actor.isOwner && !openedSheets.has(sheet)) {
+    openedSheets.add(sheet);
+    claimRewards(sheet.actor);
+  }
 
   // The sheet can redraw only parts of itself, so make sure we only attach
   // listeners once per element (otherwise every click would fire twice).
@@ -164,6 +171,8 @@ function onRenderSheet(sheet, html) {
 
     if (button.dataset.thrAction === "allocate") {
       new AllocationApp(sheet.actor, talentId).render({ force: true });
+    } else if (button.dataset.thrAction === "claim-rewards") {
+      claimRewards(sheet.actor);
     } else if (button.dataset.thrAction === "promote") {
       promoteTalent(sheet.actor, talentId);
     } else if (button.dataset.thrAction === "cycle-trait") {

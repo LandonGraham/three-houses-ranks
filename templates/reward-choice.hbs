@@ -1,0 +1,6 @@
+<p>{{localize "THR.Rewards.ChooseHint" actor=actor talent=talent rank=rank}}</p>
+<select name="reward" aria-label="{{localize 'THR.Rewards.Choice'}}">
+  {{#each items as |item|}}
+  <option value="{{item.uuid}}">{{item.name}} ({{item.type}})</option>
+  {{/each}}
+</select>

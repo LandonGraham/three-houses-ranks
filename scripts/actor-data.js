@@ -11,6 +11,7 @@
 
 import { MODULE_ID, TALENTS } from "./config.js";
 import * as rules from "./progression.js";
+import { claimRewards } from "./rewards.js";
 
 // Read the budding threshold from the world setting (default 12).
 export function getBuddingThreshold() {
@@ -113,6 +114,7 @@ export async function promoteTalent(actor, talentId) {
   if (!promoted) return false;
 
   await saveTalent(actor, talentId, promoted, { previous });
+  await claimRewards(actor);
   return true;
 }
 
@@ -150,5 +152,8 @@ export async function editTalentField(actor, talentId, field, value) {
 
   await saveTalent(actor, talentId, next, { previous });
   await checkBudding(actor, talentId, next);
+  if (field === "rank" && rules.rankIndex(next.rank) > rules.rankIndex(previous.rank)) {
+    await claimRewards(actor);
+  }
   return true;
 }

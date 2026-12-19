@@ -17,8 +17,29 @@ Character and NPC sheets (vehicles and groups are excluded).
 - In edit mode, click the Strength/Weakness icon slot to cycle Neutral/Strength/Weakness and
   the Budding slot to toggle Budding. The rank dropdown and XP pool are also edit-mode only.
 - An **Earnable Skill** type for generic Feature items, selectable on the item's Details tab.
-  This identifies the feature only; linking skills to ranks and granting them automatically
-  are not yet implemented.
+- Configurable rank rewards: each talent and rank can offer up to five Item choices.
+  One item is granted automatically; with multiple choices, the owner selects one.
+
+## Rank rewards
+As GM, open **Configure Settings > Module Settings > Rank Rewards**, select a talent,
+and paste world or compendium Item UUIDs into the rank rows. Use Foundry's Copy UUID
+command on each source Item. Empty rows grant nothing. Players must have permission to
+view the source items and modify their actors. Any Item type can be selected; it is
+copied as-is, without running dnd5e item advancement workflows.
+
+Single-item E rewards are granted on character or NPC creation; E choices wait until
+an owner opens the sheet. Rewards are also checked on promotion, upward edit-mode rank
+changes, and when an owner opens an actor sheet. This covers newly configured rewards
+for ranks already reached. Opening a sheet is required for existing characters; saving
+settings does not automatically modify all actors. Use **Claim rank rewards** on the
+Talents tab to retry a deferred choice or failed grant, or to check settings changes
+while the sheet is already open.
+
+Each talent/rank grants at most one reward, even if its choices change later or its
+rank is lowered and raised again. Previously granted items remain on the actor. If a
+source is unavailable or an item cannot be created, the reward remains unclaimed and
+an error is shown. Avoid claiming rewards on the same actor from multiple clients at
+the same time.
 
 ## Rank costs
 | E | E+ | D | D+ | C | C+ | B | B+ | A | A+ |
@@ -47,7 +68,7 @@ Hooks: `threeHousesRanks.rankChanged (actor, talentId, oldRank, newRank)` and
 `threeHousesRanks.buddingCompleted (actor, talentId)`.
 
 ## Development
-- `npm test` runs the unit tests for the rules in `scripts/progression.js`.
+- `npm test` runs the progression and rank reward tests.
 - Install by copying this folder to `Data/modules/three-houses-ranks` in Foundry.
 - The sheet integration (`scripts/sheet-tab.js`) has not yet been tested inside Foundry;
   see the `VERIFY` comments there if the tab does not appear.

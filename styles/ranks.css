@@ -8,6 +8,10 @@
   padding: 0.5rem;
 }
 .thr-talents .thr-header input { width: 5rem; }
+.thr-talents .thr-header button { width: auto; margin-left: auto; }
+.thr-rewards-config table { table-layout: fixed; }
+.thr-rewards-config table th:first-child { width: 4rem; }
+.thr-rewards-config input { width: 100%; }
 
 .thr-list { list-style: none; margin: 0; padding: 0; }
 

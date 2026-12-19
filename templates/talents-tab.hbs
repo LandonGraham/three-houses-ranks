@@ -8,6 +8,11 @@
     {{!-- The pool can only be typed into while the sheet is in edit mode. --}}
     <input id="thr-pool" type="number" min="0" step="1" value="{{thr.pool}}"
            data-thr-field="pool" {{#unless thr.editMode}}disabled{{/unless}}>
+    {{#if thr.owner}}
+    <button type="button" data-thr-action="claim-rewards">
+      <i class="fa-solid fa-gift"></i> {{localize "THR.Rewards.Claim"}}
+    </button>
+    {{/if}}
   </header>
 
   {{!-- Column titles. Each row below uses the same 8 equal-width columns. --}}
