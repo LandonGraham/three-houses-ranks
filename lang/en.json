@@ -16,7 +16,7 @@
       "SettingsTitle": "Rank Rewards",
       "SettingsButton": "Configure Rank Rewards",
       "MenuHint": "Configure item choices earned at each talent rank.",
-      "SettingsHint": "Select a talent and paste up to five world or compendium Item UUIDs in each rank row. An empty row grants nothing; multiple items are choices, not cumulative rewards. Players must have permission to view the source items.",
+      "SettingsHint": "Select a talent and paste up to eight world or compendium Item UUIDs in each rank row. An empty row grants nothing; multiple items are choices, not cumulative rewards. Players must have permission to view the source items.",
       "Choice": "Choice",
       "Claim": "Claim rank rewards",
       "ChooseTitle": "Choose a rank reward",

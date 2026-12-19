@@ -9,7 +9,8 @@
 }
 .thr-talents .thr-header input { width: 5rem; }
 .thr-talents .thr-header button { width: auto; margin-left: auto; }
-.thr-rewards-config table { table-layout: fixed; }
+.thr-rewards-config [data-talent-section] { overflow-x: auto; }
+.thr-rewards-config table { table-layout: fixed; min-width: 1000px; }
 .thr-rewards-config table th:first-child { width: 4rem; }
 .thr-rewards-config input { width: 100%; }
 
