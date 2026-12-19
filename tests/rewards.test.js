@@ -4,10 +4,17 @@ import assert from "node:assert/strict";
 globalThis.foundry = {
   applications: {
     api: {
-      ApplicationV2: class {},
+      ApplicationV2: class { _onRender() {} },
       HandlebarsApplicationMixin: (base) => base,
       DialogV2: { wait: async () => selected.shift() }
     },
+    ux: { TextEditor: { implementation: { getDragEventData: (event) => {
+      try {
+        return JSON.parse(event.dataTransfer.getData("text/plain"));
+      } catch {
+        return {};
+      }
+    } } } },
     handlebars: { renderTemplate: async (_template, context) => {
       prompts.push(context);
       return "";
@@ -20,12 +27,17 @@ let selected;
 let prompts;
 let sources;
 let errors;
+let warnings;
 globalThis.game = {
   user: {},
   settings: { get: (_module, key) => key === "rankRewards" ? rewards : 12 },
   i18n: { localize: (key) => key, format: (key, data) => `${key} ${JSON.stringify(data)}` }
 };
-globalThis.ui = { notifications: { error: (message) => errors.push(message), info: () => {} } };
+globalThis.ui = { notifications: {
+  error: (message) => errors.push(message),
+  warn: (message) => warnings.push(message),
+  info: () => {}
+} };
 globalThis.Hooks = { callAll: () => {} };
 globalThis.fromUuid = async (uuid) => sources.get(uuid);
 
@@ -40,6 +52,7 @@ function reset() {
   prompts = [];
   sources = new Map();
   errors = [];
+  warnings = [];
 }
 
 function source(uuid, type = "feat") {
@@ -324,4 +337,139 @@ test("settings expose eight choices and grant a selected eighth reward", async (
   await claimRewards(character);
   assert.equal(prompts[0].items.length, 8);
   assert.equal(character.items[0].data.name, choices[7]);
+});
+
+test("dropping world and compendium items fills only the target slot and saves them", async () => {
+  reset();
+  source("Item.sword");
+  source("Compendium.world.items.Item.fire", "spell");
+  const inputs = [
+    { value: "Item.original", dataset: { talent: "swords", rank: "r1" } },
+    { value: "", dataset: { talent: "swords", rank: "r1" } }
+  ];
+  const listeners = {};
+  const root = { dataset: {}, addEventListener: (name, handler) => { listeners[name] = handler; } };
+  const app = new RewardSettings();
+  app.element = {
+    querySelector: (selector) => selector === ".thr-rewards-config"
+      ? root : { addEventListener: () => {} },
+    querySelectorAll: () => inputs
+  };
+  app.close = async () => {};
+  app._onRender({}, {});
+  const event = (input, payload) => {
+    const slot = { querySelector: () => input };
+    return {
+      target: { closest: () => slot },
+      dataTransfer: { getData: () => JSON.stringify(payload) },
+      preventDefault() { this.prevented = true; },
+      stopPropagation() {}
+    };
+  };
+  const first = event(inputs[0], { type: "Item", uuid: "Item.sword" });
+  listeners.dragover(first);
+  assert.equal(first.prevented, true);
+  assert.equal(first.dataTransfer.dropEffect, "copy");
+  await listeners.drop(first);
+  await listeners.drop(event(inputs[1], { type: "Item", uuid: "Compendium.world.items.Item.fire" }));
+  assert.deepEqual(inputs.map((input) => input.value), ["Item.sword", "Compendium.world.items.Item.fire"]);
+  let saved;
+  game.settings.set = async (_module, _key, value) => { saved = value; };
+  await RewardSettings.save.call(app);
+  assert.deepEqual(saved.swords.r1, ["Item.sword", "Compendium.world.items.Item.fire"]);
+  assert.deepEqual(warnings, []);
+});
+
+test("invalid drops do not overwrite a configured reward", async () => {
+  reset();
+  const input = { value: "Item.original" };
+  const slot = { querySelector: () => input };
+  const app = new RewardSettings();
+  const drop = (data) => app._onRewardDrop({
+    target: { closest: () => slot },
+    dataTransfer: { getData: () => data },
+    preventDefault() {},
+    stopPropagation() {}
+  });
+  source("Actor.hero.Item.owned").parent = { documentName: "Actor" };
+  await drop("not json");
+  await drop(JSON.stringify({ type: "Actor", uuid: "Actor.hero" }));
+  await drop(JSON.stringify({ type: "Item" }));
+  await drop(JSON.stringify({ type: "Item", uuid: "Item.missing" }));
+  await drop(JSON.stringify({ type: "Item", uuid: "Actor.hero.Item.owned" }));
+  assert.equal(input.value, "Item.original");
+  assert.equal(warnings.length, 5);
+});
+
+test("a slow drop does not overwrite a newer drop or manual edit", async () => {
+  reset();
+  const slowItem = source("Item.slow");
+  source("Item.fast");
+  const input = { value: "" };
+  const slot = { querySelector: () => input };
+  const app = new RewardSettings();
+  const drop = (uuid) => app._onRewardDrop({
+    target: { closest: () => slot },
+    dataTransfer: { getData: () => JSON.stringify({ type: "Item", uuid }) },
+    preventDefault() {},
+    stopPropagation() {}
+  });
+  const originalFromUuid = globalThis.fromUuid;
+  let resolveSlow;
+  globalThis.fromUuid = (uuid) => uuid === "Item.slow"
+    ? new Promise((resolve) => { resolveSlow = () => resolve(slowItem); })
+    : originalFromUuid(uuid);
+  try {
+    let pending = drop("Item.slow");
+    await drop("Item.fast");
+    resolveSlow();
+    await pending;
+    assert.equal(input.value, "Item.fast");
+    pending = drop("Item.slow");
+    input.value = "Item.manuallyEdited";
+    resolveSlow();
+    await pending;
+    assert.equal(input.value, "Item.manuallyEdited");
+  } finally {
+    globalThis.fromUuid = originalFromUuid;
+  }
+});
+
+test("saving waits for an item drop to resolve", async () => {
+  reset();
+  const item = source("Item.slow");
+  const input = { value: "", dataset: { talent: "swords", rank: "r1" } };
+  const slot = { querySelector: () => input };
+  const listeners = {};
+  const root = { dataset: {}, addEventListener: (name, handler) => { listeners[name] = handler; } };
+  const app = new RewardSettings();
+  app.element = {
+    querySelector: (selector) => selector === ".thr-rewards-config"
+      ? root : { addEventListener: () => {} },
+    querySelectorAll: () => [input]
+  };
+  app.close = async () => {};
+  app._onRender({}, {});
+  const originalFromUuid = globalThis.fromUuid;
+  let resolveDrop;
+  let saved;
+  globalThis.fromUuid = (uuid) => uuid === "Item.slow"
+    ? new Promise((resolve) => { resolveDrop = () => resolve(item); })
+    : originalFromUuid(uuid);
+  game.settings.set = async (_module, _key, value) => { saved = value; };
+  try {
+    const pending = listeners.drop({
+      target: { closest: () => slot },
+      dataTransfer: { getData: () => JSON.stringify({ type: "Item", uuid: "Item.slow" }) },
+      preventDefault() {},
+      stopPropagation() {}
+    });
+    const saving = RewardSettings.save.call(app);
+    globalThis.fromUuid = originalFromUuid;
+    resolveDrop();
+    await Promise.all([pending, saving]);
+    assert.deepEqual(saved.swords.r1, ["Item.slow"]);
+  } finally {
+    globalThis.fromUuid = originalFromUuid;
+  }
 });

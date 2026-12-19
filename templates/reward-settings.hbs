@@ -22,7 +22,7 @@
       {{#each talent.ranks as |rank|}}
         <tr><th>{{rank.label}}</th>
           {{#each rank.choices as |choice|}}
-          <td><input type="text" data-reward-input data-talent="{{talent.id}}" data-rank="r{{rank.index}}"
+          <td data-reward-slot><input type="text" data-reward-input data-talent="{{talent.id}}" data-rank="r{{rank.index}}"
                      value="{{choice.value}}" aria-label="{{talent.name}} {{rank.label}} {{choice.choice}}"
                      placeholder="Item UUID"></td>
           {{/each}}

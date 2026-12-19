@@ -1,11 +1,14 @@
 import { MODULE_ID, RANKS, TALENTS } from "./config.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+const pendingDrops = new WeakMap();
 
 export const REWARD_SETTING = "rankRewards";
 export const MAX_REWARD_CHOICES = 8;
 
 export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
+  _pendingRewardDrops = new Set();
+
   static DEFAULT_OPTIONS = {
     id: `${MODULE_ID}-reward-settings`,
     classes: [MODULE_ID, "thr-reward-settings"],
@@ -43,9 +46,57 @@ export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
         section.hidden = section.dataset.talentSection !== event.target.value;
       }
     });
+    const root = this.element.querySelector(".thr-rewards-config");
+    if (!root.dataset.thrDropBound) {
+      root.dataset.thrDropBound = "true";
+      root.addEventListener("dragover", (event) => {
+        if (!event.target.closest("[data-reward-slot]")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.dataTransfer.dropEffect = "copy";
+      });
+      root.addEventListener("drop", (event) => {
+        const pending = this._onRewardDrop(event).catch((error) => {
+          console.error(`${MODULE_ID} | Unable to process dropped reward`, error);
+          ui.notifications.warn(game.i18n.localize("THR.Rewards.InvalidDrop"));
+        });
+        this._pendingRewardDrops.add(pending);
+        pending.then(() => this._pendingRewardDrops.delete(pending));
+        return pending;
+      });
+    }
+  }
+
+  async _onRewardDrop(event) {
+    const slot = event.target.closest("[data-reward-slot]");
+    if (!slot) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const input = slot.querySelector("[data-reward-input]");
+    const originalValue = input.value;
+    const token = {};
+    pendingDrops.set(input, token);
+    const data = foundry.applications.ux.TextEditor.implementation.getDragEventData(event);
+    if (data?.type !== "Item" || typeof data.uuid !== "string" || !data.uuid) {
+      ui.notifications.warn(game.i18n.localize("THR.Rewards.InvalidDrop"));
+      return;
+    }
+
+    let item;
+    try {
+      item = await fromUuid(data.uuid);
+    } catch (error) {
+      console.error(`${MODULE_ID} | Unable to resolve dropped reward ${data.uuid}`, error);
+    }
+    if (item?.documentName !== "Item" || item.parent?.documentName === "Actor") {
+      ui.notifications.warn(game.i18n.localize("THR.Rewards.InvalidDrop"));
+      return;
+    }
+    if (pendingDrops.get(input) === token && input.value === originalValue) input.value = data.uuid;
   }
 
   static async save() {
+    await Promise.all(this._pendingRewardDrops ?? []);
     const rewards = {};
     for (const talent of TALENTS) {
       rewards[talent.id] = {};
