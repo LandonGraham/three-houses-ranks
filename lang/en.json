@@ -9,6 +9,9 @@
     "Rank": {
       "Max": "MAX"
     },
+    "FeatureType": {
+      "EarnableSkill": "Earnable Skill"
+    },
     "Promote": "Promote",
     "Trait": {
       "none": "Neutral",

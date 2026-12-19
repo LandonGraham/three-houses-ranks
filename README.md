@@ -16,6 +16,9 @@ Character and NPC sheets (vehicles and groups are excluded).
   `+`, rank icon and rank dropdown, laid out as 8 equal-width columns (long names wrap).
 - In edit mode, click the Strength/Weakness icon slot to cycle Neutral/Strength/Weakness and
   the Budding slot to toggle Budding. The rank dropdown and XP pool are also edit-mode only.
+- An **Earnable Skill** type for generic Feature items, selectable on the item's Details tab.
+  This identifies the feature only; linking skills to ranks and granting them automatically
+  are not yet implemented.
 
 ## Rank costs
 | E | E+ | D | D+ | C | C+ | B | B+ | A | A+ |
