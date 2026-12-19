@@ -13,6 +13,21 @@ function grantMarker(item, talentId, rankKey) {
   return marker?.talent === talentId && marker?.rank === rankKey;
 }
 
+export function rewardClaimResetUpdates(actor, talentId, oldRank, newRank) {
+  const updates = {};
+  const oldIndex = rankIndex(oldRank);
+  const newIndex = rankIndex(newRank);
+  for (const rank of RANKS) {
+    if (rank.index <= oldIndex || rank.index > newIndex) continue;
+    const rankKey = `r${rank.index}`;
+    if (isClaimed(actor, talentId, rankKey)
+        && !actor.items.some((item) => grantMarker(item, talentId, rankKey))) {
+      updates[`flags.${MODULE_ID}.rewardClaims.${talentId}.-=${rankKey}`] = null;
+    }
+  }
+  return updates;
+}
+
 function currentRankIndex(actor, talentId) {
   return rankIndex(normalizeTalent(actor.getFlag(MODULE_ID, `talents.${talentId}`) ?? {}).rank);
 }

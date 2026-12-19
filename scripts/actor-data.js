@@ -11,7 +11,7 @@
 
 import { MODULE_ID, TALENTS } from "./config.js";
 import * as rules from "./progression.js";
-import { claimRewards } from "./rewards.js";
+import { claimRewards, rewardClaimResetUpdates } from "./rewards.js";
 
 // Read the budding threshold from the world setting (default 12).
 export function getBuddingThreshold() {
@@ -41,6 +41,9 @@ async function saveTalent(actor, talentId, newTalent, { pool, previous } = {}) {
   const updates = {
     [`flags.${MODULE_ID}.talents.${talentId}`]: newTalent
   };
+  if (previous && rules.rankIndex(newTalent.rank) > rules.rankIndex(previous.rank)) {
+    Object.assign(updates, rewardClaimResetUpdates(actor, talentId, previous.rank, newTalent.rank));
+  }
   if (pool !== undefined) updates[`flags.${MODULE_ID}.pool`] = pool;
 
   await actor.update(updates);
