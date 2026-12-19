@@ -57,12 +57,28 @@ function reset() {
 
 function source(uuid, type = "feat") {
   const item = {
-    uuid, type, name: uuid, documentName: "Item",
+    uuid, type, name: uuid, img: `icons/${uuid}.webp`, documentName: "Item",
     testUserPermission: () => true,
     toObject: () => ({ _id: "original", name: uuid, type, flags: {} })
   };
   sources.set(uuid, item);
   return item;
+}
+
+function rewardSlot(input) {
+  const image = {};
+  const name = {};
+  const slot = {
+    image,
+    name,
+    querySelector: (selector) => ({
+      "[data-reward-input]": input,
+      "[data-reward-image]": image,
+      "[data-reward-name]": name
+    })[selector]
+  };
+  input.closest = () => slot;
+  return slot;
 }
 
 function actor(rank = "E") {
@@ -347,6 +363,7 @@ test("dropping world and compendium items fills only the target slot and saves t
     { value: "Item.original", dataset: { talent: "swords", rank: "r1" } },
     { value: "", dataset: { talent: "swords", rank: "r1" } }
   ];
+  const slots = inputs.map(rewardSlot);
   const listeners = {};
   const root = { dataset: {}, addEventListener: (name, handler) => { listeners[name] = handler; } };
   const app = new RewardSettings();
@@ -358,7 +375,7 @@ test("dropping world and compendium items fills only the target slot and saves t
   app.close = async () => {};
   app._onRender({}, {});
   const event = (input, payload) => {
-    const slot = { querySelector: () => input };
+    const slot = slots[inputs.indexOf(input)];
     return {
       target: { closest: () => slot },
       dataTransfer: { getData: () => JSON.stringify(payload) },
@@ -373,6 +390,9 @@ test("dropping world and compendium items fills only the target slot and saves t
   await listeners.drop(first);
   await listeners.drop(event(inputs[1], { type: "Item", uuid: "Compendium.world.items.Item.fire" }));
   assert.deepEqual(inputs.map((input) => input.value), ["Item.sword", "Compendium.world.items.Item.fire"]);
+  assert.equal(slots[0].name.textContent, "Item.sword");
+  assert.equal(slots[0].image.src, "icons/Item.sword.webp");
+  assert.equal(slots[1].name.textContent, "Compendium.world.items.Item.fire");
   let saved;
   game.settings.set = async (_module, _key, value) => { saved = value; };
   await RewardSettings.save.call(app);
@@ -383,7 +403,7 @@ test("dropping world and compendium items fills only the target slot and saves t
 test("invalid drops do not overwrite a configured reward", async () => {
   reset();
   const input = { value: "Item.original" };
-  const slot = { querySelector: () => input };
+  const slot = rewardSlot(input);
   const app = new RewardSettings();
   const drop = (data) => app._onRewardDrop({
     target: { closest: () => slot },
@@ -406,7 +426,7 @@ test("a slow drop does not overwrite a newer drop or manual edit", async () => {
   const slowItem = source("Item.slow");
   source("Item.fast");
   const input = { value: "" };
-  const slot = { querySelector: () => input };
+  const slot = rewardSlot(input);
   const app = new RewardSettings();
   const drop = (uuid) => app._onRewardDrop({
     target: { closest: () => slot },
@@ -439,7 +459,7 @@ test("saving waits for an item drop to resolve", async () => {
   reset();
   const item = source("Item.slow");
   const input = { value: "", dataset: { talent: "swords", rank: "r1" } };
-  const slot = { querySelector: () => input };
+  const slot = rewardSlot(input);
   const listeners = {};
   const root = { dataset: {}, addEventListener: (name, handler) => { listeners[name] = handler; } };
   const app = new RewardSettings();
@@ -472,4 +492,49 @@ test("saving waits for an item drop to resolve", async () => {
   } finally {
     globalThis.fromUuid = originalFromUuid;
   }
+});
+
+test("settings show item metadata for saved UUIDs and retain unavailable references", async () => {
+  reset();
+  const item = source("Item.sword");
+  item.name = "Sword Prowess";
+  item.img = "icons/sword.webp";
+  rewards = { swords: { r1: ["Item.sword", "Item.missing"] } };
+  const context = await new RewardSettings()._prepareContext();
+  const choices = context.talents[0].ranks[1].choices;
+  assert.equal(choices[0].name, "Sword Prowess");
+  assert.equal(choices[0].img, "icons/sword.webp");
+  assert.equal(choices[0].value, "Item.sword");
+  assert.equal(choices[1].name, "THR.Rewards.Unavailable");
+  assert.equal(choices[1].value, "Item.missing");
+  assert.equal(choices[2].name, "THR.Rewards.EmptySlot");
+});
+
+test("editing or clearing a UUID updates the displayed item", async () => {
+  reset();
+  const item = source("Item.sword");
+  item.name = "Sword Prowess";
+  const input = { value: "Item.sword" };
+  const slot = rewardSlot(input);
+  const listeners = {};
+  const root = { dataset: {}, addEventListener: (name, handler) => { listeners[name] = handler; } };
+  const app = new RewardSettings();
+  app.element = {
+    querySelector: (selector) => selector === ".thr-rewards-config"
+      ? root : { addEventListener: () => {} }
+  };
+  app._onRender({}, {});
+  listeners.change({ target: { closest: () => input } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(slot.name.textContent, "Sword Prowess");
+  assert.equal(slot.image.hidden, false);
+  input.value = "Item.missing";
+  listeners.change({ target: { closest: () => input } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(slot.name.textContent, "THR.Rewards.Unavailable");
+  assert.equal(input.value, "Item.missing");
+  listeners.click({ target: { closest: () => ({ closest: () => slot }) } });
+  assert.equal(input.value, "");
+  assert.equal(slot.name.textContent, "THR.Rewards.EmptySlot");
+  assert.equal(slot.image.hidden, true);
 });

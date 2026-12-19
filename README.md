@@ -22,9 +22,11 @@ Character and NPC sheets (vehicles and groups are excluded).
 
 ## Rank rewards
 As GM, open **Configure Settings > Module Settings > Rank Rewards**, select a talent,
-and drag a world or compendium Item into a choice cell, or paste its UUID using
-Foundry's Copy UUID command. Dropping an item replaces that cell's value; save the
-settings to apply changes. Empty rows grant nothing. Players must have permission to
+and drag a world or compendium Item into a choice cell. Each cell shows the item's
+icon and name; click it to paste or edit a UUID using Foundry's Copy UUID command,
+or clear the slot. Unavailable items are marked and retain their UUID for correction.
+Dropping an item replaces that cell's value; save the settings to apply changes.
+Empty rows grant nothing. Players must have permission to
 view the source items and modify their actors. Any Item type can be selected; it is
 copied as-is, without running dnd5e item advancement workflows.
 
