@@ -12,6 +12,7 @@ import { MODULE_ID } from "./config.js";
 import { registerSettings } from "./settings.js";
 import { registerSheetTab } from "./sheet-tab.js";
 import { api } from "./api.js";
+import { claimRewards } from "./rewards.js";
 
 // "init": the earliest point where settings can be registered.
 Hooks.once("init", () => {
@@ -30,4 +31,8 @@ Hooks.once("setup", () => {
 // "ready": everything is loaded. Publish the API for macros and other modules.
 Hooks.once("ready", () => {
   game.modules.get(MODULE_ID).api = api;
+});
+
+Hooks.on("createActor", (actor, _options, userId) => {
+  if (userId === game.user.id) claimRewards(actor, { startingOnly: true });
 });

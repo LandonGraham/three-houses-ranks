@@ -5,8 +5,23 @@
 // ---------------------------------------------------------------------------
 
 import { MODULE_ID, DEFAULT_BUDDING_THRESHOLD } from "./config.js";
+import { RewardSettings, REWARD_SETTING } from "./reward-settings.js";
 
 export function registerSettings() {
+  game.settings.register(MODULE_ID, REWARD_SETTING, {
+    scope: "world",
+    config: false,
+    type: Object,
+    default: {}
+  });
+  game.settings.registerMenu(MODULE_ID, "rewardSettings", {
+    name: "THR.Rewards.SettingsTitle",
+    label: "THR.Rewards.SettingsButton",
+    hint: "THR.Rewards.MenuHint",
+    icon: "fa-solid fa-gift",
+    type: RewardSettings,
+    restricted: true
+  });
   game.settings.register(MODULE_ID, "buddingThreshold", {
     name: "THR.Settings.BuddingThreshold.Name",
     hint: "THR.Settings.BuddingThreshold.Hint",
