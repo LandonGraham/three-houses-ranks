@@ -13,9 +13,10 @@
     <table>
       <thead>
         <tr><th>{{localize "THR.Column.Rank"}}</th>
-          <th>{{localize "THR.Rewards.Choice"}} 1</th><th>{{localize "THR.Rewards.Choice"}} 2</th>
-          <th>{{localize "THR.Rewards.Choice"}} 3</th><th>{{localize "THR.Rewards.Choice"}} 4</th>
-          <th>{{localize "THR.Rewards.Choice"}} 5</th></tr>
+          {{#each ../choiceNumbers as |number|}}
+          <th>{{localize "THR.Rewards.Choice"}} {{number}}</th>
+          {{/each}}
+        </tr>
       </thead>
       <tbody>
       {{#each talent.ranks as |rank|}}

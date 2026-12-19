@@ -17,7 +17,7 @@ Character and NPC sheets (vehicles and groups are excluded).
 - In edit mode, click the Strength/Weakness icon slot to cycle Neutral/Strength/Weakness and
   the Budding slot to toggle Budding. The rank dropdown and XP pool are also edit-mode only.
 - An **Earnable Skill** type for generic Feature items, selectable on the item's Details tab.
-- Configurable rank rewards: each talent and rank can offer up to five Item choices.
+- Configurable rank rewards: each talent and rank can offer up to eight Item choices.
   One item is granted automatically; with multiple choices, the owner selects one.
 
 ## Rank rewards

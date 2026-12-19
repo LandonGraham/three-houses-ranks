@@ -3,7 +3,7 @@ import { MODULE_ID, RANKS, TALENTS } from "./config.js";
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
 export const REWARD_SETTING = "rankRewards";
-export const MAX_REWARD_CHOICES = 5;
+export const MAX_REWARD_CHOICES = 8;
 
 export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
@@ -21,6 +21,7 @@ export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
   async _prepareContext() {
     const rewards = game.settings.get(MODULE_ID, REWARD_SETTING);
     return {
+      choiceNumbers: Array.from({ length: MAX_REWARD_CHOICES }, (_, index) => index + 1),
       talents: TALENTS.map((talent, index) => ({
         ...talent,
         selected: index === 0,

@@ -301,3 +301,27 @@ test("settings save validates item references and preserves separate talent/rank
   assert.equal(closed, false);
   assert.equal(errors.length, 1);
 });
+
+test("settings expose eight choices and grant a selected eighth reward", async () => {
+  reset();
+  const choices = Array.from({ length: 8 }, (_, index) => `Item.choice${index + 1}`);
+  for (const uuid of choices) source(uuid);
+  rewards = { swords: { r1: choices.slice(0, 5) } };
+  const context = await new RewardSettings()._prepareContext();
+  const row = context.talents.find((talent) => talent.id === "swords").ranks[1];
+  assert.deepEqual(context.choiceNumbers, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(row.choices.map((choice) => choice.value), [...choices.slice(0, 5), "", "", ""]);
+  const inputs = choices.map((value) => ({ value, dataset: { talent: "swords", rank: "r1" } }));
+  game.settings.set = async (_module, _key, value) => { rewards = value; };
+  await RewardSettings.save.call({
+    element: { querySelectorAll: () => inputs },
+    close: async () => {}
+  });
+  const restored = await new RewardSettings()._prepareContext();
+  assert.deepEqual(restored.talents[0].ranks[1].choices.map((choice) => choice.value), choices);
+  const character = actor("E+");
+  selected.push(choices[7]);
+  await claimRewards(character);
+  assert.equal(prompts[0].items.length, 8);
+  assert.equal(character.items[0].data.name, choices[7]);
+});
