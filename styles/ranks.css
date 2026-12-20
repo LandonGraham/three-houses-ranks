@@ -9,7 +9,9 @@
 }
 .thr-talents .thr-header input { width: 5rem; }
 .thr-talents .thr-header button { width: auto; margin-left: auto; }
-.thr-rewards-config [data-talent-section] { overflow-x: auto; }
+.thr-reward-settings { max-height: calc(100vh - 2rem); }
+.thr-reward-settings .window-content { min-height: 0; overflow-y: auto; }
+.thr-rewards-config [data-talent-section] { max-height: min(60vh, 640px); overflow: auto; }
 .thr-rewards-config table { table-layout: fixed; min-width: 1000px; }
 .thr-rewards-config table th:first-child { width: 4rem; }
 .thr-rewards-config input { width: 100%; }
