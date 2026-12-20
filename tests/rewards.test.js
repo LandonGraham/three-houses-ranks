@@ -28,6 +28,7 @@ let prompts;
 let sources;
 let errors;
 let warnings;
+let notifications;
 globalThis.game = {
   user: {},
   settings: { get: (_module, key) => key === "rankRewards" ? rewards : 12 },
@@ -36,7 +37,7 @@ globalThis.game = {
 globalThis.ui = { notifications: {
   error: (message) => errors.push(message),
   warn: (message) => warnings.push(message),
-  info: () => {}
+  info: (message) => notifications.push(message)
 } };
 globalThis.Hooks = { callAll: () => {} };
 globalThis.fromUuid = async (uuid) => sources.get(uuid);
@@ -53,6 +54,7 @@ function reset() {
   sources = new Map();
   errors = [];
   warnings = [];
+  notifications = [];
 }
 
 function source(uuid, type = "feat") {
@@ -91,6 +93,11 @@ function actor(rank = "E") {
       let target = flags;
       for (const key of keys.slice(0, -1)) target = target[key] ??= {};
       target[keys.at(-1)] = value;
+    },
+    async unsetFlag(_module, path) {
+      const keys = path.split(".");
+      const parent = this.getFlag(MODULE, keys.slice(0, -1).join("."));
+      if (parent) delete parent[keys.at(-1)];
     },
     async update(updates) {
       for (const [path, value] of Object.entries(updates)) {
@@ -382,6 +389,151 @@ test("settings expose eight choices and grant a selected eighth reward", async (
   await claimRewards(character);
   assert.equal(prompts[0].items.length, 8);
   assert.equal(character.items[0].data.name, choices[7]);
+});
+
+test("settings save and reload adjacent links as separate choices and bundles", async () => {
+  reset();
+  const uuids = ["Item.a", "Item.b", "Item.c", "Item.d", "Item.e"];
+  uuids.forEach((uuid) => source(uuid));
+  const inputs = uuids.map((value) => ({ value, dataset: { talent: "faith", rank: "r3" } }));
+  const links = [{ checked: true }, { checked: true }, { checked: false }, { checked: true }];
+  const app = {
+    element: { querySelectorAll: (selector) => {
+      if (selector === "[data-reward-input]") return inputs;
+      return selector.includes('data-talent="faith"') && selector.includes('data-rank="r3"') ? links : [];
+    } },
+    close: async () => {}
+  };
+  game.settings.set = async (_module, _key, value) => { rewards = value; };
+  await RewardSettings.save.call(app);
+  assert.deepEqual(rewards.faith.r3, [["Item.a", "Item.b", "Item.c"], ["Item.d", "Item.e"]]);
+  const context = await new RewardSettings()._prepareContext();
+  const row = context.talents.find((talent) => talent.id === "faith").ranks[3];
+  assert.deepEqual(row.choices.slice(0, 5).map((choice) => choice.value), uuids);
+  assert.deepEqual(row.choices.slice(0, 5).map((choice) => choice.linked), [true, true, false, true, false]);
+
+  inputs[1].value = "";
+  const old = rewards;
+  await RewardSettings.save.call(app);
+  assert.equal(rewards, old);
+  assert.match(errors[0], /THR.Rewards.InvalidLink/);
+});
+
+test("one linked bundle grants all its items with one notification and no prompt", async () => {
+  reset();
+  source("Item.nosferatu", "spell").name = "Nosferatu";
+  source("Item.prowess").name = "Faith Prowess 2";
+  rewards = { faith: { r3: [["Item.nosferatu", "Item.prowess"]] } };
+  const character = actor();
+  await editTalentField(character, "faith", "rank", "D+");
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.nosferatu", "Item.prowess"]);
+  assert.equal(prompts.length, 0);
+  assert.equal(notifications.length, 1);
+  assert.match(notifications[0], /Nosferatu, Faith Prowess 2/);
+  assert.deepEqual(character.getFlag(MODULE, "rewardClaims.faith.r3"), {
+    uuids: ["Item.nosferatu", "Item.prowess"]
+  });
+  await claimRewards(character);
+  assert.equal(character.items.length, 2);
+});
+
+test("a chosen bundle is granted while other choices are not, and its items can be previewed", async () => {
+  reset();
+  const first = source("Item.first");
+  const spell = source("Item.spell", "spell");
+  const prowess = source("Item.prowess");
+  const opened = [];
+  for (const item of [first, spell, prowess]) item.sheet = { render: () => opened.push(item.uuid) };
+  rewards = { swords: { r1: ["Item.first", ["Item.spell", "Item.prowess"]] } };
+  const character = actor("E+");
+  const wait = foundry.applications.api.DialogV2.wait;
+  foundry.applications.api.DialogV2.wait = async (options) => {
+    const listeners = {};
+    const select = { value: "Item.first", addEventListener: (name, fn) => { listeners[name] = fn; } };
+    const groups = [{ dataset: { previewGroup: "Item.first" } }, { dataset: { previewGroup: "Item.spell" } }];
+    const root = {
+      querySelector: () => select,
+      querySelectorAll: () => groups,
+      addEventListener: (name, fn) => { listeners[name] = fn; }
+    };
+    options.render(null, { element: root });
+    assert.deepEqual(groups.map((group) => group.hidden), [false, true]);
+    select.value = "Item.spell";
+    listeners.change();
+    assert.deepEqual(groups.map((group) => group.hidden), [true, false]);
+    listeners.click({ target: { closest: () => ({ dataset: { rewardPreview: "Item.prowess" } }) } });
+    return select.value;
+  };
+  try {
+    await claimRewards(character);
+  } finally {
+    foundry.applications.api.DialogV2.wait = wait;
+  }
+  assert.deepEqual(opened, ["Item.prowess"]);
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.spell", "Item.prowess"]);
+  assert.equal(prompts[0].items[1].members.length, 2);
+});
+
+test("partially deleted bundle is restored on re-promotion without duplicating retained items", async () => {
+  reset();
+  source("Item.a");
+  source("Item.b");
+  rewards = { swords: { r1: [["Item.a", "Item.b"]] } };
+  const character = actor();
+  await editTalentField(character, "swords", "rank", "E+");
+  character.items.splice(1, 1);
+  await editTalentField(character, "swords", "rank", "E");
+  await editTalentField(character, "swords", "rank", "E+");
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.a", "Item.b"]);
+  assert.equal(prompts.length, 0);
+  assert.match(notifications.at(-1), /Item.b/);
+  assert.doesNotMatch(notifications.at(-1), /Item.a/);
+});
+
+test("a partial creation failure retries the chosen bundle without duplication or a new choice", async () => {
+  reset();
+  source("Item.a");
+  source("Item.b");
+  source("Item.other");
+  rewards = { swords: { r1: [["Item.a", "Item.b"], "Item.other"] } };
+  const character = actor("E+");
+  const create = character.createEmbeddedDocuments;
+  let fail = true;
+  character.createEmbeddedDocuments = async function (type, documents) {
+    if (documents[0].name === "Item.b" && fail) {
+      fail = false;
+      throw new Error("creation failed");
+    }
+    return create.call(this, type, documents);
+  };
+  selected.push("Item.a");
+  await claimRewards(character);
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.a"]);
+  assert.equal(errors.length, 1);
+  await claimRewards(character);
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.a", "Item.b"]);
+  assert.equal(prompts.length, 1);
+});
+
+test("a demotion during a bundle grant defers remaining items until rank is regained", async () => {
+  reset();
+  source("Item.a");
+  source("Item.b");
+  rewards = { swords: { r1: [["Item.a", "Item.b"]] } };
+  const character = actor("E+");
+  const create = character.createEmbeddedDocuments;
+  character.createEmbeddedDocuments = async function (type, documents) {
+    const result = await create.call(this, type, documents);
+    if (documents[0].name === "Item.a") {
+      await this.setFlag(MODULE, "talents.swords", { rank: "E" });
+    }
+    return result;
+  };
+  await claimRewards(character);
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.a"]);
+  assert.equal(character.getFlag(MODULE, "rewardClaims.swords.r1"), undefined);
+  await editTalentField(character, "swords", "rank", "E+");
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.a", "Item.b"]);
 });
 
 test("dropping world and compendium items fills only the target slot and saves them", async () => {

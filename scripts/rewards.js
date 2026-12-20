@@ -1,6 +1,7 @@
 import { MODULE_ID, RANKS, TALENTS, SUPPORTED_ACTOR_TYPES } from "./config.js";
 import { normalizeTalent, rankIndex } from "./progression.js";
 import { REWARD_SETTING } from "./reward-settings.js";
+import { rewardGroups } from "./reward-groups.js";
 
 const processing = new WeakMap();
 
@@ -20,9 +21,19 @@ export function rewardClaimResetUpdates(actor, talentId, oldRank, newRank) {
   for (const rank of RANKS) {
     if (rank.index <= oldIndex || rank.index > newIndex) continue;
     const rankKey = `r${rank.index}`;
-    if (isClaimed(actor, talentId, rankKey)
-        && !actor.items.some((item) => grantMarker(item, talentId, rankKey))) {
+    const claim = actor.getFlag(MODULE_ID, `rewardClaims.${talentId}.${rankKey}`);
+    const existing = actor.items.filter((item) => grantMarker(item, talentId, rankKey));
+    const uuids = typeof claim === "string" ? [claim] : claim?.uuids;
+    const missing = uuids?.filter((uuid) =>
+      !existing.some((item) => item.getFlag(MODULE_ID, "rankReward").uuid === uuid)
+    );
+    if (claim && (!existing.length || (missing?.length && uuids.length > 1))) {
       updates[`flags.${MODULE_ID}.rewardClaims.${talentId}.-=${rankKey}`] = null;
+      if (existing.length && uuids.length > 1) {
+        updates[`flags.${MODULE_ID}.rewardPending.${talentId}.${rankKey}`] = { uuids };
+      } else {
+        updates[`flags.${MODULE_ID}.rewardPending.${talentId}.-=${rankKey}`] = null;
+      }
     }
   }
   return updates;
@@ -32,7 +43,7 @@ function currentRankIndex(actor, talentId) {
   return rankIndex(normalizeTalent(actor.getFlag(MODULE_ID, `talents.${talentId}`) ?? {}).rank);
 }
 
-async function chooseReward(actor, talent, rank, choices) {
+async function chooseReward(actor, talent, rank, choices, itemsByUuid) {
   const content = await foundry.applications.handlebars.renderTemplate(
     `modules/${MODULE_ID}/templates/reward-choice.hbs`,
     { actor: actor.name, talent: talent.name, rank: rank.label, items: choices }
@@ -40,8 +51,25 @@ async function chooseReward(actor, talent, rank, choices) {
   return foundry.applications.api.DialogV2.wait({
     window: { title: game.i18n.localize("THR.Rewards.ChooseTitle") },
     content,
-    modal: true,
+    modal: false,
     rejectClose: false,
+    render: (_event, dialog) => {
+      const root = dialog.element;
+      const select = root.querySelector('select[name="reward"]');
+      const update = () => {
+        for (const group of root.querySelectorAll("[data-preview-group]")) {
+          group.hidden = group.dataset.previewGroup !== select.value;
+        }
+      };
+      select.addEventListener("change", update);
+      root.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-reward-preview]");
+        if (!button) return;
+        const item = itemsByUuid.get(button.dataset.rewardPreview);
+        if (item) item.sheet.render(true);
+      });
+      update();
+    },
     buttons: [
       {
         action: "choose",
@@ -62,38 +90,65 @@ async function processActorRewards(actor, startingOnly) {
       const rankKey = `r${rank.index}`;
       if (isClaimed(actor, talent.id, rankKey)) continue;
 
-      // Recover if item creation succeeded but recording the claim failed.
       const existing = actor.items.find((item) => grantMarker(item, talent.id, rankKey));
+
+      const pending = actor.getFlag(MODULE_ID, `rewardPending.${talent.id}.${rankKey}`);
+      const choices = rewardGroups(game.settings.get(MODULE_ID, REWARD_SETTING)[talent.id]?.[rankKey] ?? []);
+      if (pending?.uuids?.length) {
+        if (!await grantRewardGroup(actor, talent, rank, pending.uuids)) return false;
+        continue;
+      }
+
+      // Older versions could create one item before recording its claim.
       if (existing) {
         await actor.setFlag(MODULE_ID, `rewardClaims.${talent.id}.${rankKey}`, existing.getFlag(MODULE_ID, "rankReward").uuid);
         continue;
       }
-
-      const choices = game.settings.get(MODULE_ID, REWARD_SETTING)[talent.id]?.[rankKey] ?? [];
       if (!choices.length) continue;
       if (startingOnly && choices.length > 1) continue;
 
-      const items = [];
-      for (const uuid of choices) {
-        const item = await fromUuid(uuid);
-        if (item?.documentName !== "Item" || item.parent?.documentName === "Actor"
-            || !item.testUserPermission(game.user, "OBSERVER")) {
-          throw new Error(game.i18n.format("THR.Rewards.InvalidItem", { uuid }));
-        }
-        items.push(item);
+      const items = new Map();
+      for (const group of choices) {
+        for (const uuid of group) items.set(uuid, await resolveItem(uuid));
       }
 
-      const options = items.map((item, index) => ({ uuid: choices[index], name: item.name, type: item.type }));
-      const uuid = items.length === 1 ? choices[0] : await chooseReward(actor, talent, rank, options);
+      const options = choices.map((group) => {
+        const members = group.map((uuid) => ({ uuid, name: items.get(uuid).name, type: items.get(uuid).type }));
+        return { uuid: group[0], name: members.map((item) => item.name).join(" + "), type: members[0].type, members };
+      });
+      const uuid = choices.length === 1 ? choices[0][0] : await chooseReward(actor, talent, rank, options, items);
       if (!uuid) return false;
       if (rank.index > currentRankIndex(actor, talent.id) || isClaimed(actor, talent.id, rankKey)) return false;
-      const currentChoices = game.settings.get(MODULE_ID, REWARD_SETTING)[talent.id]?.[rankKey] ?? [];
-      if (!currentChoices.includes(uuid)) {
+      const group = choices.find((choice) => choice[0] === uuid);
+      const currentChoices = rewardGroups(game.settings.get(MODULE_ID, REWARD_SETTING)[talent.id]?.[rankKey] ?? []);
+      if (!group || !currentChoices.some((choice) => JSON.stringify(choice) === JSON.stringify(group))) {
         throw new Error(game.i18n.localize("THR.Rewards.ChoicesChanged"));
       }
+      await actor.setFlag(MODULE_ID, `rewardPending.${talent.id}.${rankKey}`, { uuids: group });
+      if (!await grantRewardGroup(actor, talent, rank, group)) return false;
+    }
+  }
+  return true;
+}
 
-      const source = items[choices.indexOf(uuid)];
-      if (!source) throw new Error(game.i18n.format("THR.Rewards.InvalidItem", { uuid }));
+async function resolveItem(uuid) {
+  const item = await fromUuid(uuid);
+  if (item?.documentName !== "Item" || item.parent?.documentName === "Actor"
+      || !item.testUserPermission(game.user, "OBSERVER")) {
+    throw new Error(game.i18n.format("THR.Rewards.InvalidItem", { uuid }));
+  }
+  return item;
+}
+
+async function grantRewardGroup(actor, talent, rank, uuids) {
+  const rankKey = `r${rank.index}`;
+  const added = [];
+  try {
+    for (const uuid of uuids) {
+      if (actor.items.some((item) => grantMarker(item, talent.id, rankKey)
+        && item.getFlag(MODULE_ID, "rankReward").uuid === uuid)) continue;
+      const source = await resolveItem(uuid);
+      if (rank.index > currentRankIndex(actor, talent.id)) return false;
       const data = source.toObject();
       delete data._id;
       delete data.folder;
@@ -102,9 +157,18 @@ async function processActorRewards(actor, startingOnly) {
       data.flags[MODULE_ID].rankReward = { talent: talent.id, rank: rankKey, uuid };
       const created = await actor.createEmbeddedDocuments("Item", [data]);
       if (!created?.length) throw new Error(game.i18n.format("THR.Rewards.CreateFailed", { uuid }));
-      await actor.setFlag(MODULE_ID, `rewardClaims.${talent.id}.${rankKey}`, uuid);
+      added.push(source.name);
+    }
+  } finally {
+    if (added.length) {
+      ui.notifications.info(game.i18n.format("THR.Rewards.Granted", {
+        actor: actor.name, talent: talent.name, rank: rank.label, items: added.join(", ")
+      }));
     }
   }
+  await actor.setFlag(MODULE_ID, `rewardClaims.${talent.id}.${rankKey}`,
+    uuids.length === 1 ? uuids[0] : { uuids });
+  await actor.unsetFlag(MODULE_ID, `rewardPending.${talent.id}.${rankKey}`);
   return true;
 }
 

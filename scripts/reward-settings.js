@@ -1,4 +1,5 @@
 import { MODULE_ID, RANKS, TALENTS } from "./config.js";
+import { rewardSlots } from "./reward-groups.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 const pendingDrops = new WeakMap();
@@ -51,7 +52,7 @@ export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
     const uuids = new Set();
     for (const talent of TALENTS) {
       for (const rank of RANKS) {
-        for (const uuid of rewards[talent.id]?.[`r${rank.index}`] ?? []) {
+        for (const { uuid } of rewardSlots(rewards[talent.id]?.[`r${rank.index}`] ?? [])) {
           if (uuid) uuids.add(uuid);
         }
       }
@@ -64,21 +65,26 @@ export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
       talents: TALENTS.map((talent, index) => ({
         ...talent,
         selected: index === 0,
-        ranks: RANKS.map((rank) => ({
-          ...rank,
-          choices: Array.from({ length: MAX_REWARD_CHOICES }, (_, choice) => {
-            const value = rewards[talent.id]?.[`r${rank.index}`]?.[choice] ?? "";
-            const item = items.get(value);
-            return {
-              value,
-              choice: choice + 1,
-              name: item?.name ?? game.i18n.localize(
-                value ? "THR.Rewards.Unavailable" : "THR.Rewards.EmptySlot"
-              ),
-              img: item ? item.img || DEFAULT_ITEM_ICON : null
-            };
-          })
-        }))
+        ranks: RANKS.map((rank) => {
+          const slots = rewardSlots(rewards[talent.id]?.[`r${rank.index}`] ?? []);
+          return {
+            ...rank,
+            choices: Array.from({ length: MAX_REWARD_CHOICES }, (_, choice) => {
+              const value = slots[choice]?.uuid ?? "";
+              const item = items.get(value);
+              return {
+                value,
+                choice: choice + 1,
+                linked: slots[choice]?.linked ?? false,
+                canLink: choice < MAX_REWARD_CHOICES - 1,
+                name: item?.name ?? game.i18n.localize(
+                  value ? "THR.Rewards.Unavailable" : "THR.Rewards.EmptySlot"
+                ),
+                img: item ? item.img || DEFAULT_ITEM_ICON : null
+              };
+            })
+          };
+        })
       }))
     };
   }
@@ -178,13 +184,41 @@ export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
 
     for (const input of this.element.querySelectorAll("[data-reward-input]")) {
       const uuid = input.value.trim();
-      if (uuid) rewards[input.dataset.talent][input.dataset.rank].push(uuid);
+      rewards[input.dataset.talent][input.dataset.rank].push(uuid);
+    }
+
+    for (const talent of TALENTS) {
+      for (const rank of RANKS) {
+        const rankKey = `r${rank.index}`;
+        const slots = rewards[talent.id][rankKey];
+        const links = Array.from(this.element.querySelectorAll(
+          `[data-reward-link][data-talent="${talent.id}"][data-rank="${rankKey}"]`
+        ), (input) => input.checked);
+        const groups = [];
+        for (let index = 0; index < slots.length; index++) {
+          const uuid = slots[index];
+          if (links[index] && (!uuid || !slots[index + 1])) {
+            ui.notifications.error(game.i18n.format("THR.Rewards.InvalidLink", {
+              talent: talent.name, rank: rank.label
+            }));
+            return;
+          }
+          if (!uuid) continue;
+          if (index > 0 && links[index - 1]) {
+            const previous = groups.pop();
+            groups.push([...previous, uuid]);
+          } else {
+            groups.push([uuid]);
+          }
+        }
+        rewards[talent.id][rankKey] = groups.map((group) => group.length === 1 ? group[0] : group);
+      }
     }
 
     const resolved = new Map();
     for (const talent of TALENTS) {
       for (const rank of RANKS) {
-        const choices = rewards[talent.id][`r${rank.index}`];
+        const choices = rewardSlots(rewards[talent.id][`r${rank.index}`]).map(({ uuid }) => uuid);
         if (new Set(choices).size !== choices.length) {
           ui.notifications.error(game.i18n.format("THR.Rewards.Duplicate", {
             talent: talent.name, rank: rank.label

@@ -33,6 +33,13 @@
                      placeholder="Item UUID">
               <button type="button" data-reward-clear>{{localize "THR.Rewards.Clear"}}</button>
             </details>
+            {{#if choice.canLink}}
+            <label class="thr-reward-link">
+              <input type="checkbox" data-reward-link data-talent="{{talent.id}}" data-rank="r{{rank.index}}"
+                     {{#if choice.linked}}checked{{/if}}>
+              {{localize "THR.Rewards.LinkNext"}}
+            </label>
+            {{/if}}
           </td>
           {{/each}}
         </tr>
