@@ -18,7 +18,8 @@ Character and NPC sheets (vehicles and groups are excluded).
   the Budding slot to toggle Budding. The rank dropdown and XP pool are also edit-mode only.
 - An **Earnable Skill** type for generic Feature items, selectable on the item's Details tab.
 - Configurable rank rewards: each talent and rank can offer up to eight Item choices.
-  One item is granted automatically; with multiple choices, the owner selects one.
+  Link adjacent items into a bundle to grant them together; with multiple unlinked
+  choices or bundles, the owner selects one.
 
 ## Rank rewards
 As GM, open **Configure Settings > Module Settings > Rank Rewards**, select a talent,
@@ -26,6 +27,9 @@ and drag a world or compendium Item into a choice cell. Each cell shows the item
 icon and name; click it to paste or edit a UUID using Foundry's Copy UUID command,
 or clear the slot. Unavailable items are marked and retain their UUID for correction.
 Dropping an item replaces that cell's value; save the settings to apply changes.
+Check **Link to next** on adjacent occupied slots to form a bundle. Bundles count
+as one choice; an empty slot cannot be linked. In the reward prompt, select a choice
+and click its item names to preview their sheets. Grants show a notification.
 Empty rows grant nothing. Players must have permission to
 view the source items and modify their actors. Any Item type can be selected; it is
 copied as-is, without running dnd5e item advancement workflows.
@@ -41,7 +45,8 @@ while the sheet is already open.
 Each talent/rank grants one reward, even if its choices change later. Lowering a rank
 does not remove rewards. If a reward item is manually deleted, lowering and then
 raising the talent past that rank makes the reward available again; an item still
-on the actor is not duplicated. If a source is unavailable or an item cannot be
+on the actor is not duplicated. For partially deleted bundles, the missing items
+are restored without another choice. If a source is unavailable or an item cannot be
 created, the reward remains unclaimed and an error is shown. Avoid claiming rewards
 on the same actor from multiple clients at the same time.
 
