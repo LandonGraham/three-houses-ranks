@@ -15,28 +15,28 @@
 //     invested: 15,      // lifetime points locked in (used by Budding)
 //     trait: "none",     // "none" | "strength" | "weakness"
 //     budding: false,    // is this a Budding Talent?
-//     cost: 10           // points needed to leave the current rank (null at S)
+//     cost: 10           // points needed to leave the current rank (null at S+)
 //   }
 // ---------------------------------------------------------------------------
 
 import { RANKS, MAX_RANK_INDEX, TRAITS, BUDDING_STAGES } from "./config.js";
 
 // Points needed to advance FROM each rank, by rank index.
-// Index 0 (E -> E+) costs 1, index 9 (A+ -> S) costs 18. S has no entry.
-export const BASE_COSTS = [1, 2, 4, 6, 8, 10, 12, 14, 16, 18];
+// Index 0 (E -> E+) costs 1; index 10 (S -> S+) costs 20.
+export const BASE_COSTS = [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20];
 
-// A Weakness on the A+ rank would look one step past the table, so it is
+// A Weakness on the S rank would look one step past the table, so it is
 // capped at this value instead.
 export const WEAKNESS_CEILING = 20;
 
-// Turn a rank id like "B+" into its number (0-10). Unknown ids become 0 (E).
+// Turn a rank id like "B+" into its number (0-11). Unknown ids become 0 (E).
 export function rankIndex(rankId) {
   const found = RANKS.find((r) => r.id === rankId);
   return found ? found.index : 0;
 }
 
 // How many points are needed to advance from `index` to the next rank,
-// given the talent's trait. Returns null for rank S (nothing left to buy).
+// given the talent's trait. Returns null for rank S+ (nothing left to buy).
 //   - no trait:  use the normal table
 //   - Strength:  treat the rank as ONE LOWER (but never below 1 point)
 //   - Weakness:  treat the rank as ONE HIGHER (but never above 20 points)
@@ -48,7 +48,7 @@ export function getCost(index, trait) {
   }
   if (trait === TRAITS.WEAKNESS) {
     const harder = index + 1;
-    // BASE_COSTS stops at index 9, so anything beyond it uses the ceiling.
+    // BASE_COSTS stops at index 10, so anything beyond it uses the ceiling.
     return harder >= BASE_COSTS.length ? WEAKNESS_CEILING : BASE_COSTS[harder];
   }
   return BASE_COSTS[index];
@@ -71,14 +71,14 @@ export function createTalent() {
 export function normalizeTalent(raw = {}) {
   const base = createTalent();
   const talent = { ...base, ...raw };
-  // If no cost was saved yet, work it out from the current rank and trait.
-  if (raw.cost === undefined) {
+  // S was formerly the maximum rank, so its saved cost may be null.
+  if (raw.cost === undefined || (talent.rank === "S" && raw.cost === null)) {
     talent.cost = getCost(rankIndex(talent.rank), talent.trait);
   }
   return talent;
 }
 
-// Is this talent already at the top rank (S)?
+// Is this talent already at the top rank (S+)?
 export function isMaxRank(talent) {
   return rankIndex(talent.rank) >= MAX_RANK_INDEX;
 }

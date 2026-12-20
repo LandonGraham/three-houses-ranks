@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
   getCost,
   createTalent,
+  normalizeTalent,
   commitAllocation,
   maxAllocatable,
   canPromote,
@@ -24,7 +25,10 @@ test("cost table, Strength and Weakness edge cases", () => {
   assert.equal(getCost(rankIndex("E"), "strength"), 1); // floor of 1
   assert.equal(getCost(rankIndex("A+"), "weakness"), 20); // ceiling of 20
   assert.equal(getCost(rankIndex("E"), "weakness"), 2);
-  assert.equal(getCost(rankIndex("S"), "none"), null); // no cost at S
+  assert.equal(getCost(rankIndex("S"), "none"), 20);
+  assert.equal(getCost(rankIndex("S"), "strength"), 18);
+  assert.equal(getCost(rankIndex("S"), "weakness"), 20);
+  assert.equal(getCost(rankIndex("S+"), "none"), null);
 });
 
 test("commit is capped by pool and by the remaining bar", () => {
@@ -38,10 +42,27 @@ test("commit is capped by pool and by the remaining bar", () => {
   assert.equal(result.talent.invested, 3);
 });
 
-test("rank S cannot receive points", () => {
-  const s = { ...createTalent(), rank: "S", cost: null };
+test("rank S+ cannot receive points", () => {
+  const s = { ...createTalent(), rank: "S+", cost: null };
   assert.equal(maxAllocatable(s, 99), 0);
   assert.equal(commitAllocation(s, 99, 1), null);
+});
+
+test("existing S talents can advance to S+ without changing stored costs elsewhere", () => {
+  for (const [trait, cost] of [["none", 20], ["strength", 18], ["weakness", 20]]) {
+    const saved = { rank: "S", trait, cost: null, invested: 100, allocated: 0 };
+    const talent = normalizeTalent(saved);
+    assert.equal(talent.cost, cost);
+    const allocation = commitAllocation(talent, 25, cost);
+    const promoted = promote(allocation.talent);
+    assert.equal(promoted.rank, "S+");
+    assert.equal(promoted.cost, null);
+    assert.equal(promoted.invested, 100 + cost);
+    assert.equal(maxAllocatable(promoted, allocation.pool), 0);
+    assert.equal(saved.cost, null);
+  }
+  assert.equal(normalizeTalent({ rank: "S", trait: "strength", cost: 20 }).cost, 20);
+  assert.equal(normalizeTalent({ rank: "S+", cost: null }).cost, null);
 });
 
 test("promote needs a full bar, resets progress, keeps invested", () => {

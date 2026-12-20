@@ -4,7 +4,7 @@ A Foundry VTT v14 module for the dnd5e system. It adds a **Talents** tab to
 Character and NPC sheets (vehicles and groups are excluded).
 
 ## Features
-- 11 talents, each ranked E, E+, D, D+, C, C+, B, B+, A, A+, S.
+- 11 talents, each ranked E, E+, D, D+, C, C+, B, B+, A, A+, S, S+.
 - A pool of **unallocated XP**; the `+` button opens a confirm-to-commit
   allocation window. Committed points are locked in permanently.
 - A **Promote** button appears when a talent's progress bar is full (never automatic).
@@ -46,15 +46,18 @@ created, the reward remains unclaimed and an error is shown. Avoid claiming rewa
 on the same actor from multiple clients at the same time.
 
 ## Rank costs
-| E | E+ | D | D+ | C | C+ | B | B+ | A | A+ |
-|---|----|---|----|---|----|---|----|---|----|
-| 1 | 2  | 4 | 6  | 8 | 10 | 12| 14 | 16| 18 |
+| E | E+ | D | D+ | C | C+ | B | B+ | A | A+ | S |
+|---|----|---|----|---|----|---|----|---|----|---|
+| 1 | 2  | 4 | 6  | 8 | 10 | 12| 14 | 16| 18 | 20 |
+
+Existing S-rank talents that previously had no next-rank cost use their current
+trait to determine the cost of advancing to S+.
 
 ## Images
 Place your images in the folders below. Sizes are set in `styles/ranks.css` and keep each type's
 ratio: talent icons 45x45, Strength/Weakness 94x94, Budding 174x158, rank 112x120.
 - `assets/talents/<id>.png` (swords, lances, axes, bows, brawling, reason, faith, authority, armor, riding, flying)
-- `assets/ranks/<file>.png` (`e`, `e-plus`, `d`, `d-plus`, `c`, `c-plus`, `b`, `b-plus`, `a`, `a-plus`, `s`)
+- `assets/ranks/<file>.png` (`e`, `e-plus`, `d`, `d-plus`, `c`, `c-plus`, `b`, `b-plus`, `a`, `a-plus`, `s`, `s-plus`)
 
 - `assets/traits/strength.png` and `assets/traits/weakness.png`
 - `assets/budding/budding-0.png` to `budding-3.png` (0/3, 1/3, 2/3, 3/3 complete).
