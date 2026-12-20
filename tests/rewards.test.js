@@ -42,7 +42,7 @@ globalThis.Hooks = { callAll: () => {} };
 globalThis.fromUuid = async (uuid) => sources.get(uuid);
 
 const { claimRewards } = await import("../scripts/rewards.js");
-const { editTalentField, promoteTalent } = await import("../scripts/actor-data.js");
+const { commitAllocation, editTalentField, promoteTalent } = await import("../scripts/actor-data.js");
 const { RewardSettings } = await import("../scripts/reward-settings.js");
 const MODULE = "three-houses-ranks";
 
@@ -130,6 +130,35 @@ test("empty rows do nothing and starting E rewards are granted once", async () =
   assert.equal(character.items.length, 1);
   assert.equal(character.items[0].data._id, undefined);
   assert.equal(character.getFlag(MODULE, "rewardClaims.swords.r0"), "Item.start");
+});
+
+test("S+ reward settings and promotion work for existing S-rank actors", async () => {
+  reset();
+  source("Item.mastery");
+  rewards = { swords: { r11: ["Item.mastery"] } };
+  const row = (await new RewardSettings()._prepareContext()).talents[0].ranks.at(-1);
+  assert.equal(row.id, "S+");
+  assert.equal(row.choices[0].value, "Item.mastery");
+  assert.equal(row.img, `modules/${MODULE}/assets/ranks/s-plus.png`);
+  let saved;
+  game.settings.set = async (_module, _key, value) => { saved = value; };
+  await RewardSettings.save.call({
+    element: { querySelectorAll: () => [
+      { value: "Item.mastery", dataset: { talent: "swords", rank: "r11" } }
+    ] },
+    close: async () => {}
+  });
+  assert.deepEqual(saved.swords.r11, ["Item.mastery"]);
+
+  const character = actor("S");
+  await character.setFlag(MODULE, "talents.swords", { rank: "S", cost: null, trait: "none", invested: 100 });
+  await character.setFlag(MODULE, "pool", 20);
+  assert.equal(await commitAllocation(character, "swords", 20), true);
+  assert.equal(await promoteTalent(character, "swords"), true);
+  assert.equal(character.getFlag(MODULE, "talents.swords").rank, "S+");
+  assert.equal(character.getFlag(MODULE, "talents.swords").cost, null);
+  assert.equal(character.getFlag(MODULE, "rewardClaims.swords.r11"), "Item.mastery");
+  assert.equal(character.items[0].data.name, "Item.mastery");
 });
 
 test("character creation grants single E rewards but defers choices until the sheet is opened", async () => {

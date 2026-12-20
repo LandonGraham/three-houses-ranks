@@ -24,11 +24,11 @@ export const TRAITS = {
   WEAKNESS: "weakness"
 };
 
-// Ranks from lowest to highest. The position in this list (0-10) is the
+// Ranks from lowest to highest. The position in this list (0-11) is the
 // "index", which lets us compare ranks as numbers (A is higher than C).
 // "img" filenames avoid the "+" character because it is awkward in URLs,
 // so "E+" uses the file "e-plus".
-const RANK_IDS = ["E", "E+", "D", "D+", "C", "C+", "B", "B+", "A", "A+", "S"];
+const RANK_IDS = ["E", "E+", "D", "D+", "C", "C+", "B", "B+", "A", "A+", "S", "S+"];
 
 export const RANKS = RANK_IDS.map((id, index) => ({
   id, // e.g. "B+"
@@ -37,7 +37,7 @@ export const RANKS = RANK_IDS.map((id, index) => ({
   img: `modules/${MODULE_ID}/assets/ranks/${id.toLowerCase().replace("+", "-plus")}.${IMAGE_EXT}`
 }));
 
-// Index of the highest rank (S). A talent at this rank cannot advance.
+// Index of the highest rank (S+). A talent at this rank cannot advance.
 export const MAX_RANK_INDEX = RANKS.length - 1;
 
 // The full list of talents. Every actor shows the same list. To add or

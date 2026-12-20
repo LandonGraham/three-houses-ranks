@@ -28,14 +28,14 @@ export const api = {
   // The rank id ("B+") of a talent on an actor.
   getRank: (actor, talentId) => getTalent(actor, talentId).rank,
 
-  // The rank as a number from 0 (E) to 10 (S), handy for comparing.
+  // The rank as a number from 0 (E) to 11 (S+), handy for comparing.
   getRankIndex: (actor, talentId) => rankIndex(getTalent(actor, talentId).rank),
 
   // True if the actor's rank is at least `minRank` (e.g. "C").
   meetsRank: (actor, talentId, minRank) =>
     rankIndex(getTalent(actor, talentId).rank) >= rankIndex(minRank),
 
-  // Points still needed to leave the current rank (null at S).
+  // Points still needed to leave the current rank (null at S+).
   getCost: (actor, talentId) => getTalent(actor, talentId).cost,
 
   // "none", "strength" or "weakness".
