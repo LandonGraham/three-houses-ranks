@@ -22,6 +22,7 @@
 .thr-rewards-config .thr-reward-link input { width: auto; }
 
 .thr-list { list-style: none; margin: 0; padding: 0; }
+.thr-total-xp { padding: 0.5rem; text-align: right; }
 
 /* Every row (and the title row) is a grid of 8 EQUAL-width columns:
    talent icon | name | trait icon | budding icon | XP | + | rank icon | rank
