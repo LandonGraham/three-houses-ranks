@@ -25,6 +25,7 @@ import { rankIndex, isMaxRank, canPromote, buddingStage } from "./progression.js
 import {
   getTalent,
   getPool,
+  getTotalXP,
   getBuddingThreshold,
   setPool,
   promoteTalent,
@@ -139,7 +140,7 @@ function buildContext(sheet) {
   });
 
   // Everything is stored under `thr` so it can't clash with dnd5e's own data.
-  return { thr: { pool, owner, editMode, threshold, rows } };
+  return { thr: { pool, totalXP: getTotalXP(actor), owner, editMode, threshold, rows } };
 }
 
 // ---------------------------------------------------------------------------
@@ -172,7 +173,7 @@ function onRenderSheet(sheet, html) {
     if (button.dataset.thrAction === "allocate") {
       new AllocationApp(sheet.actor, talentId).render({ force: true });
     } else if (button.dataset.thrAction === "claim-rewards") {
-      claimRewards(sheet.actor);
+      claimRewards(sheet.actor, { reconcile: true });
     } else if (button.dataset.thrAction === "promote") {
       promoteTalent(sheet.actor, talentId);
     } else if (button.dataset.thrAction === "cycle-trait") {

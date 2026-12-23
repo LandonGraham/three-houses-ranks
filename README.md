@@ -7,6 +7,9 @@ Character and NPC sheets (vehicles and groups are excluded).
 - 11 talents, each ranked E, E+, D, D+, C, C+, B, B+, A, A+, S, S+.
 - A pool of **unallocated XP**; the `+` button opens a confirm-to-commit
   allocation window. Committed points are locked in permanently.
+- The Talents tab shows total talent XP: the current unallocated pool plus lifetime
+  points invested across talents (including points in current progress bars).
+  Manual pool changes affect this total; rank edits do not recalculate investment.
 - A **Promote** button appears when a talent's progress bar is full (never automatic).
 - **Strength** / **Weakness**: the next rank costs as if one rank lower / higher
   (minimum 1 point, maximum 20).
@@ -39,10 +42,12 @@ an owner opens the sheet. Rewards are also checked on promotion, upward edit-mod
 changes, and when an owner opens an actor sheet. This covers newly configured rewards
 for ranks already reached. Opening a sheet is required for existing characters; saving
 settings does not automatically modify all actors. Use **Claim rank rewards** on the
-Talents tab to retry a deferred choice or failed grant, or to check settings changes
-while the sheet is already open.
+Talents tab to check all eligible ranks against the current table and restore missing
+items. Previous choices are preserved when they match one current group; otherwise,
+the owner selects a new choice if needed. Items are matched by reward marker or
+Foundry source UUID, not by name.
 
-Each talent/rank grants one reward, even if its choices change later. Lowering a rank
+Each talent/rank grants one choice or bundle. Lowering a rank
 does not remove rewards. If a reward item is manually deleted, lowering and then
 raising the talent past that rank makes the reward available again; an item still
 on the actor is not duplicated. For partially deleted bundles, the missing items

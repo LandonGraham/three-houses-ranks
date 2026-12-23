@@ -4,7 +4,8 @@
       "Title": "Talents"
     },
     "Pool": {
-      "Label": "Unallocated XP"
+      "Label": "Unallocated XP",
+      "Total": "Total talent XP"
     },
     "Rank": {
       "Max": "MAX"

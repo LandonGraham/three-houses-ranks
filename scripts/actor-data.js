@@ -30,6 +30,11 @@ export function getTalent(actor, talentId) {
   return rules.normalizeTalent(saved ?? {});
 }
 
+// Invested includes the current rank's allocated points, so do not add them twice.
+export function getTotalXP(actor) {
+  return getPool(actor) + TALENTS.reduce((total, talent) => total + getTalent(actor, talent.id).invested, 0);
+}
+
 // Is this a talent id we know about? Guards against typos in macros.
 function isKnownTalent(talentId) {
   return TALENTS.some((t) => t.id === talentId);

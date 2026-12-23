@@ -43,8 +43,9 @@ globalThis.Hooks = { callAll: () => {} };
 globalThis.fromUuid = async (uuid) => sources.get(uuid);
 
 const { claimRewards } = await import("../scripts/rewards.js");
-const { commitAllocation, editTalentField, promoteTalent } = await import("../scripts/actor-data.js");
+const { commitAllocation, editTalentField, promoteTalent, getTotalXP, setPool } = await import("../scripts/actor-data.js");
 const { RewardSettings } = await import("../scripts/reward-settings.js");
+const { registerSheetTab } = await import("../scripts/sheet-tab.js");
 const MODULE = "three-houses-ranks";
 
 function reset() {
@@ -137,6 +138,202 @@ test("empty rows do nothing and starting E rewards are granted once", async () =
   assert.equal(character.items.length, 1);
   assert.equal(character.items[0].data._id, undefined);
   assert.equal(character.getFlag(MODULE, "rewardClaims.swords.r0"), "Item.start");
+});
+
+test("total talent XP includes the pool and lifetime investment without double-counting progress", async () => {
+  reset();
+  const character = actor();
+  await setPool(character, 10);
+  assert.equal(getTotalXP(character), 10);
+  await commitAllocation(character, "swords", 1);
+  assert.equal(getTotalXP(character), 10);
+  await promoteTalent(character, "swords");
+  assert.equal(getTotalXP(character), 10);
+  await commitAllocation(character, "faith", 1);
+  assert.equal(getTotalXP(character), 10);
+  await editTalentField(character, "swords", "rank", "B");
+  assert.equal(getTotalXP(character), 10);
+  await setPool(character, 3);
+  assert.equal(getTotalXP(character), 5);
+});
+
+test("manual reconciliation restores deleted rewards at eligible ranks without duplicates", async () => {
+  reset();
+  source("Item.heal", "spell");
+  source("Item.nosferatu", "spell");
+  rewards = { faith: { r1: ["Item.heal"], r3: ["Item.nosferatu"] } };
+  const character = actor();
+  await editTalentField(character, "faith", "rank", "D+");
+  character.items.length = 0;
+  await claimRewards(character);
+  assert.equal(character.items.length, 0);
+  await claimRewards(character, { reconcile: true });
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.heal", "Item.nosferatu"]);
+  await claimRewards(character, { reconcile: true });
+  assert.equal(character.items.length, 2);
+});
+
+test("manual reconciliation updates a prior selection to its current expanded bundle", async () => {
+  reset();
+  source("Item.heal", "spell");
+  source("Item.nosferatu", "spell");
+  source("Item.other", "spell");
+  rewards = { faith: { r3: ["Item.heal"] } };
+  const character = actor();
+  await editTalentField(character, "faith", "rank", "D+");
+  rewards.faith.r3 = [["Item.heal", "Item.nosferatu"], "Item.other"];
+  await claimRewards(character, { reconcile: true });
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.heal", "Item.nosferatu"]);
+  assert.equal(prompts.length, 0);
+  assert.deepEqual(character.getFlag(MODULE, "rewardClaims.faith.r3"), {
+    uuids: ["Item.heal", "Item.nosferatu"]
+  });
+});
+
+test("manual reconciliation asks for a new selection if old choice is no longer configured", async () => {
+  reset();
+  source("Item.old");
+  source("Item.new");
+  source("Item.other");
+  rewards = { swords: { r1: ["Item.old"] } };
+  const character = actor();
+  await editTalentField(character, "swords", "rank", "E+");
+  rewards.swords.r1 = ["Item.new", "Item.other"];
+  selected.push("Item.other");
+  await claimRewards(character, { reconcile: true });
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.old", "Item.other"]);
+  assert.equal(prompts.length, 1);
+  assert.equal(character.getFlag(MODULE, "rewardClaims.swords.r1"), "Item.other");
+});
+
+test("manual reconciliation recognizes existing source-linked items without matching by name", async () => {
+  reset();
+  source("Item.heal", "spell");
+  source("Compendium.world.spells.Item.nosferatu", "spell");
+  rewards = { faith: { r3: [["Item.heal", "Compendium.world.spells.Item.nosferatu"]] } };
+  const character = actor();
+  await character.setFlag(MODULE, "talents.faith", { rank: "D+" });
+  character.items.push({
+    _stats: { duplicateSource: "Item.heal" },
+    getFlag: () => undefined
+  });
+  character.items.push({
+    _stats: { compendiumSource: "Compendium.world.spells.Item.nosferatu" },
+    getFlag: () => undefined
+  });
+  await claimRewards(character, { reconcile: true });
+  assert.equal(character.items.length, 2);
+  assert.deepEqual(character.getFlag(MODULE, "rewardClaims.faith.r3").uuids,
+    ["Item.heal", "Compendium.world.spells.Item.nosferatu"]);
+});
+
+test("manual reconciliation recognizes an owned choice without prompting", async () => {
+  reset();
+  source("Item.heal", "spell");
+  source("Item.other", "spell");
+  rewards = { faith: { r3: ["Item.heal", "Item.other"] } };
+  const character = actor();
+  await character.setFlag(MODULE, "talents.faith", { rank: "D+" });
+  character.items.push({ _stats: { duplicateSource: "Item.heal" }, getFlag: () => undefined });
+  await claimRewards(character, { reconcile: true });
+  assert.equal(character.items.length, 1);
+  assert.equal(prompts.length, 0);
+  assert.equal(character.getFlag(MODULE, "rewardClaims.faith.r3"), "Item.heal");
+});
+
+test("deferring a reward choice does not prevent later ranks from being reconciled", async () => {
+  reset();
+  for (const uuid of ["Item.a", "Item.b", "Item.later"]) source(uuid);
+  rewards = { faith: { r1: ["Item.a", "Item.b"], r3: ["Item.later"] } };
+  const character = actor();
+  await character.setFlag(MODULE, "talents.faith", { rank: "D+" });
+  selected.push(null);
+  await claimRewards(character, { reconcile: true });
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.later"]);
+  assert.equal(character.getFlag(MODULE, "rewardClaims.faith.r1"), undefined);
+});
+
+test("manual reconciliation is queued behind an in-progress automatic reward check", async () => {
+  reset();
+  source("Item.heal");
+  rewards = { swords: { r1: ["Item.heal"] } };
+  const character = actor("E+");
+  await character.setFlag(MODULE, "rewardClaims.swords.r1", "Item.heal");
+  const automatic = claimRewards(character);
+  const manual = claimRewards(character, { reconcile: true });
+  await Promise.all([automatic, manual]);
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.heal"]);
+});
+
+test("manual reconciliation leaves higher-rank rewards alone and rejects ambiguous prior matches", async () => {
+  reset();
+  for (const uuid of ["Item.a", "Item.b", "Item.c", "Item.d", "Item.high"]) source(uuid);
+  rewards = { swords: { r1: [["Item.a", "Item.b"]], r3: ["Item.high"] } };
+  const character = actor();
+  await editTalentField(character, "swords", "rank", "E+");
+  rewards.swords.r1 = [["Item.a", "Item.c"], ["Item.b", "Item.d"]];
+  selected.push("Item.a");
+  await claimRewards(character, { reconcile: true });
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.a", "Item.b", "Item.c"]);
+  assert.equal(character.items.some((item) => item.data.name === "Item.high"), false);
+});
+
+test("the sheet shows total XP and its claim button reconciles missing rewards", async () => {
+  reset();
+  source("Item.heal", "spell");
+  rewards = { faith: { r3: ["Item.heal"] } };
+  const character = actor();
+  await character.setFlag(MODULE, "talents.faith", { rank: "D+", invested: 7 });
+  await character.setFlag(MODULE, "pool", 3);
+  await character.setFlag(MODULE, "rewardClaims.faith.r3", "Item.heal");
+
+  const callbacks = {};
+  const oldOn = Hooks.on;
+  const oldDnd5e = globalThis.dnd5e;
+  Hooks.on = (name, callback) => { callbacks[name] = callback; };
+  class Sheet {
+    static TABS = [];
+    static PARTS = {};
+    async _preparePartContext() { return {}; }
+  }
+  globalThis.dnd5e = { applications: { actor: { CharacterActorSheet: Sheet } } };
+  try {
+    registerSheetTab();
+    const sheet = new Sheet();
+    sheet.actor = character;
+    sheet.isEditable = true;
+    const context = await sheet._preparePartContext("three-houses-talents", {}, {});
+    assert.equal(context.thr.totalXP, 10);
+
+    const listeners = {};
+    const root = { dataset: {}, addEventListener: (name, callback) => { listeners[name] = callback; } };
+    callbacks.renderActorSheetV2(sheet, { querySelector: () => root });
+    await claimRewards(character);
+    assert.equal(character.items.length, 0);
+
+    let granted;
+    const created = new Promise((resolve) => { granted = resolve; });
+    const create = character.createEmbeddedDocuments;
+    character.createEmbeddedDocuments = async function (...args) {
+      const result = await create.apply(this, args);
+      granted();
+      return result;
+    };
+    listeners.click({ target: { closest: () => ({
+      dataset: { thrAction: "claim-rewards" }, closest: () => null
+    }) } });
+    await Promise.race([
+      created,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("claim button did not grant reward")), 1000))
+    ]);
+    await claimRewards(character);
+    assert.equal(character.items.length, 1);
+    assert.equal(character.items[0].data.name, "Item.heal");
+  } finally {
+    Hooks.on = oldOn;
+    globalThis.dnd5e = oldDnd5e;
+  }
 });
 
 test("S+ reward settings and promotion work for existing S-rank actors", async () => {
