@@ -13,6 +13,7 @@ import { registerSettings } from "./settings.js";
 import { registerSheetTab } from "./sheet-tab.js";
 import { api } from "./api.js";
 import { claimRewards } from "./rewards.js";
+import { registerEquippedSkills } from "./equipped-skills.js";
 
 // "init": the earliest point where settings can be registered.
 Hooks.once("init", () => {
@@ -26,6 +27,7 @@ Hooks.once("init", () => {
 // add our tab to them before any sheet is drawn.
 Hooks.once("setup", () => {
   registerSheetTab();
+  registerEquippedSkills();
 });
 
 // "ready": everything is loaded. Publish the API for macros and other modules.
