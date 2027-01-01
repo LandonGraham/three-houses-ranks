@@ -20,39 +20,40 @@ Character and NPC sheets (vehicles and groups are excluded).
 - In edit mode, click the Strength/Weakness icon slot to cycle Neutral/Strength/Weakness and
   the Budding slot to toggle Budding. The rank dropdown and XP pool are also edit-mode only.
 - An **Earnable Skill** type for generic Feature items, selectable on the item's Details tab.
-- Configurable rank rewards: each talent and rank can offer up to eight Item choices.
-  Link adjacent items into a bundle to grant them together; with multiple unlinked
-  choices or bundles, the owner selects one.
+- Configurable rank rewards: each talent and rank can grant up to eight Items.
+  Link adjacent items to have the owner choose one of them instead.
 
 ## Rank rewards
 As GM, open **Configure Settings > Module Settings > Rank Rewards**, select a talent,
-and drag a world or compendium Item into a choice cell. Each cell shows the item's
+and drag a world or compendium Item into an item cell. Each cell shows the item's
 icon and name; click it to paste or edit a UUID using Foundry's Copy UUID command,
 or clear the slot. Unavailable items are marked and retain their UUID for correction.
 Dropping an item replaces that cell's value; save the settings to apply changes.
-Check **Link to next** on adjacent occupied slots to form a bundle. Bundles count
-as one choice; an empty slot cannot be linked. In the reward prompt, select a choice
-and click its item names to preview their sheets. Grants show a notification.
+Every item in a row is granted. Click the link icon between two occupied cells to
+join them into a group from which the owner chooses one; link the next cell to expand
+a group. A row can have several groups, each prompting separately. In the prompt,
+click the selected item's name to preview its sheet. Grants show a notification.
+Bundles saved by earlier versions still grant all their items.
 Empty rows grant nothing. Players must have permission to
 view the source items and modify their actors. Any Item type can be selected; it is
 copied as-is, without running dnd5e item advancement workflows.
 
-Single-item E rewards are granted on character or NPC creation; E choices wait until
+Unlinked E rewards are granted on character or NPC creation; E choices wait until
 an owner opens the sheet. Rewards are also checked on promotion, upward edit-mode rank
 changes, and when an owner opens an actor sheet. This covers newly configured rewards
 for ranks already reached. Opening a sheet is required for existing characters; saving
 settings does not automatically modify all actors. Use **Claim rank rewards** on the
 Talents tab to check all eligible ranks against the current table and restore missing
-items. Previous choices are preserved when they match one current group; otherwise,
-the owner selects a new choice if needed. Items are matched by reward marker or
+items. Previous choices are preserved while they remain in a group; otherwise,
+the owner selects a new one. Items are matched by reward marker or
 Foundry source UUID, not by name.
 
-Each talent/rank grants one choice or bundle. Lowering a rank
+Choosing **Later** still grants the rank's other items. Lowering a rank
 does not remove rewards. If a reward item is manually deleted, lowering and then
 raising the talent past that rank makes the reward available again; an item still
-on the actor is not duplicated. For partially deleted bundles, the missing items
-are restored without another choice. If a source is unavailable or an item cannot be
-created, the reward remains unclaimed and an error is shown. Avoid claiming rewards
+on the actor is not duplicated. If only some of a rank's items were deleted, the
+missing ones are restored without another choice. If a source is unavailable or an item cannot be
+created, the rank remains unclaimed and an error is shown. Avoid claiming rewards
 on the same actor from multiple clients at the same time.
 
 ## Rank costs

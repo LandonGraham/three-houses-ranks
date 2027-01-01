@@ -14,7 +14,8 @@
       <thead>
         <tr><th>{{localize "THR.Column.Rank"}}</th>
           {{#each ../choiceNumbers as |number|}}
-          <th>{{localize "THR.Rewards.Choice"}} {{number}}</th>
+          {{#unless @first}}<th class="thr-reward-link-cell"></th>{{/unless}}
+          <th>{{localize "THR.Rewards.Slot"}} {{number}}</th>
           {{/each}}
         </tr>
       </thead>
@@ -33,14 +34,17 @@
                      placeholder="Item UUID">
               <button type="button" data-reward-clear>{{localize "THR.Rewards.Clear"}}</button>
             </details>
-            {{#if choice.canLink}}
-            <label class="thr-reward-link">
-              <input type="checkbox" data-reward-link data-talent="{{talent.id}}" data-rank="r{{rank.index}}"
-                     {{#if choice.linked}}checked{{/if}}>
-              {{localize "THR.Rewards.LinkNext"}}
-            </label>
-            {{/if}}
           </td>
+          {{#if choice.canLink}}
+          <td class="thr-reward-link-cell">
+            <label class="thr-reward-link" data-tooltip="{{localize 'THR.Rewards.Link'}}">
+              <input type="checkbox" data-reward-link data-talent="{{talent.id}}" data-rank="r{{rank.index}}"
+                     aria-label="{{localize 'THR.Rewards.Link'}}: {{talent.name}} {{rank.label}} {{choice.choice}}"
+                     {{#if choice.linked}}checked{{/if}}>
+              <i class="fa-solid fa-link" aria-hidden="true"></i>
+            </label>
+          </td>
+          {{/if}}
           {{/each}}
         </tr>
       {{/each}}

@@ -1,7 +1,7 @@
 import { MODULE_ID, RANKS, TALENTS, SUPPORTED_ACTOR_TYPES } from "./config.js";
 import { normalizeTalent, rankIndex } from "./progression.js";
 import { REWARD_SETTING } from "./reward-settings.js";
-import { rewardGroups } from "./reward-groups.js";
+import { rewardUnits } from "./reward-groups.js";
 
 const processing = new WeakMap();
 
@@ -21,16 +21,6 @@ function ownsReward(actor, uuid) {
     || item._stats?.compendiumSource === uuid
     || item._stats?.duplicateSource === uuid
   );
-}
-
-function matchingChoice(choices, previous) {
-  if (!previous?.length) return null;
-  const exact = choices.find((group) =>
-    group.length === previous.length && group.every((uuid) => previous.includes(uuid))
-  );
-  if (exact) return exact;
-  const matches = choices.filter((group) => group.some((uuid) => previous.includes(uuid)));
-  return matches.length === 1 ? matches[0] : null;
 }
 
 export function rewardClaimResetUpdates(actor, talentId, oldRank, newRank) {
@@ -101,7 +91,20 @@ async function chooseReward(actor, talent, rank, choices, itemsByUuid) {
   });
 }
 
+function configuredUnits(talentId, rankKey) {
+  return rewardUnits(game.settings.get(MODULE_ID, REWARD_SETTING)[talentId]?.[rankKey] ?? []);
+}
+
+// The option of a linked group the actor has already received or chosen, if any.
+function priorPick(actor, talentId, rankKey, unit, previous, reconcile) {
+  return unit.find((uuid) => actor.items.some((item) => grantMarker(item, talentId, rankKey)
+      && item.getFlag(MODULE_ID, "rankReward").uuid === uuid))
+    ?? unit.find((uuid) => previous.includes(uuid))
+    ?? (reconcile ? unit.find((uuid) => ownsReward(actor, uuid)) : undefined);
+}
+
 async function processActorRewards(actor, startingOnly, reconcile) {
+  let deferred = false;
   for (const talent of TALENTS) {
     for (const rank of RANKS) {
       if (startingOnly && rank.index > 0) break;
@@ -111,56 +114,39 @@ async function processActorRewards(actor, startingOnly, reconcile) {
       const pending = actor.getFlag(MODULE_ID, `rewardPending.${talent.id}.${rankKey}`);
       if (claim && !reconcile && !pending?.uuids?.length) continue;
 
-      const existing = actor.items.find((item) => grantMarker(item, talent.id, rankKey));
+      const units = configuredUnits(talent.id, rankKey);
+      if (!units.length) continue;
 
-      const choices = rewardGroups(game.settings.get(MODULE_ID, REWARD_SETTING)[talent.id]?.[rankKey] ?? []);
-      if (pending?.uuids?.length && !reconcile) {
-        if (!await grantRewardGroup(actor, talent, rank, pending.uuids, { reconcile: pending.reconcile })) return false;
-        continue;
-      }
-
-      // Older versions could create one item before recording its claim.
-      if (existing && !reconcile) {
-        await actor.setFlag(MODULE_ID, `rewardClaims.${talent.id}.${rankKey}`, existing.getFlag(MODULE_ID, "rankReward").uuid);
-        continue;
-      }
-      if (!choices.length) continue;
-      if (startingOnly && choices.length > 1) continue;
-
-      const previous = pending?.uuids ?? (typeof claim === "string" ? [claim] : claim?.uuids)
-        ?? (existing ? [existing.getFlag(MODULE_ID, "rankReward").uuid] : []);
-      let group = reconcile ? matchingChoice(choices, previous) : null;
-      if (reconcile && !previous.length) {
-        group = matchingChoice(choices, choices.flat().filter((uuid) => ownsReward(actor, uuid)));
-      }
-      if (!group && choices.length === 1) group = choices[0];
-      if (!group) {
-        const items = new Map();
-        for (const choice of choices) {
-          for (const uuid of choice) items.set(uuid, await resolveItem(uuid));
+      const previous = pending?.uuids ?? (typeof claim === "string" ? [claim] : claim?.uuids) ?? [];
+      const uuids = [];
+      let complete = true;
+      for (const unit of units) {
+        let uuid = unit.length === 1 ? unit[0]
+          : priorPick(actor, talent.id, rankKey, unit, previous, reconcile);
+        if (!uuid && !startingOnly) {
+          const items = new Map();
+          for (const option of unit) items.set(option, await resolveItem(option));
+          const options = unit.map((option) => (
+            { uuid: option, name: items.get(option).name, type: items.get(option).type }
+          ));
+          uuid = await chooseReward(actor, talent, rank, options, items);
+          if (!uuid) deferred = true;
         }
-        const options = choices.map((choice) => {
-          const members = choice.map((uuid) => ({ uuid, name: items.get(uuid).name, type: items.get(uuid).type }));
-          return { uuid: choice[0], name: members.map((item) => item.name).join(" + "), type: members[0].type, members };
-        });
-        const uuid = await chooseReward(actor, talent, rank, options, items);
-        if (!uuid) {
-          if (reconcile) continue;
-          return false;
-        }
-        group = choices.find((choice) => choice[0] === uuid);
+        if (uuid) uuids.push(uuid);
+        else complete = false;
       }
       if (rank.index > currentRankIndex(actor, talent.id)
-          || (!reconcile && isClaimed(actor, talent.id, rankKey))) return false;
-      const currentChoices = rewardGroups(game.settings.get(MODULE_ID, REWARD_SETTING)[talent.id]?.[rankKey] ?? []);
-      if (!group || !currentChoices.some((choice) => JSON.stringify(choice) === JSON.stringify(group))) {
+          || (!reconcile && !pending && isClaimed(actor, talent.id, rankKey))) return false;
+      if (JSON.stringify(configuredUnits(talent.id, rankKey)) !== JSON.stringify(units)) {
         throw new Error(game.i18n.localize("THR.Rewards.ChoicesChanged"));
       }
-      await actor.setFlag(MODULE_ID, `rewardPending.${talent.id}.${rankKey}`, { uuids: group, reconcile });
-      if (!await grantRewardGroup(actor, talent, rank, group, { reconcile })) return false;
+      if (!uuids.length) continue;
+      const skipOwned = reconcile || Boolean(pending?.reconcile);
+      await actor.setFlag(MODULE_ID, `rewardPending.${talent.id}.${rankKey}`, { uuids, reconcile: skipOwned });
+      if (!await grantRewardGroup(actor, talent, rank, uuids, { reconcile: skipOwned, complete })) return false;
     }
   }
-  return true;
+  return !deferred;
 }
 
 async function resolveItem(uuid) {
@@ -172,7 +158,7 @@ async function resolveItem(uuid) {
   return item;
 }
 
-async function grantRewardGroup(actor, talent, rank, uuids, { reconcile = false } = {}) {
+async function grantRewardGroup(actor, talent, rank, uuids, { reconcile = false, complete = true } = {}) {
   const rankKey = `r${rank.index}`;
   const added = [];
   try {
@@ -199,8 +185,11 @@ async function grantRewardGroup(actor, talent, rank, uuids, { reconcile = false 
       }));
     }
   }
-  await actor.setFlag(MODULE_ID, `rewardClaims.${talent.id}.${rankKey}`,
-    uuids.length === 1 ? uuids[0] : { uuids });
+  // A rank with an unmade choice stays unclaimed so it is offered again.
+  if (complete) {
+    await actor.setFlag(MODULE_ID, `rewardClaims.${talent.id}.${rankKey}`,
+      uuids.length === 1 ? uuids[0] : { uuids });
+  }
   await actor.unsetFlag(MODULE_ID, `rewardPending.${talent.id}.${rankKey}`);
   return true;
 }

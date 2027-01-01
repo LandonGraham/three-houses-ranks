@@ -211,7 +211,7 @@ export class RewardSettings extends HandlebarsApplicationMixin(ApplicationV2) {
             groups.push([uuid]);
           }
         }
-        rewards[talent.id][rankKey] = groups.map((group) => group.length === 1 ? group[0] : group);
+        rewards[talent.id][rankKey] = groups.map((group) => group.length === 1 ? group[0] : { choice: group });
       }
     }
 

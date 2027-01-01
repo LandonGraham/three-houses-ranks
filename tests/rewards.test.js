@@ -181,7 +181,7 @@ test("manual reconciliation updates a prior selection to its current expanded bu
   rewards = { faith: { r3: ["Item.heal"] } };
   const character = actor();
   await editTalentField(character, "faith", "rank", "D+");
-  rewards.faith.r3 = [["Item.heal", "Item.nosferatu"], "Item.other"];
+  rewards.faith.r3 = ["Item.heal", "Item.nosferatu"];
   await claimRewards(character, { reconcile: true });
   assert.deepEqual(character.items.map((item) => item.data.name), ["Item.heal", "Item.nosferatu"]);
   assert.equal(prompts.length, 0);
@@ -198,7 +198,7 @@ test("manual reconciliation asks for a new selection if old choice is no longer 
   rewards = { swords: { r1: ["Item.old"] } };
   const character = actor();
   await editTalentField(character, "swords", "rank", "E+");
-  rewards.swords.r1 = ["Item.new", "Item.other"];
+  rewards.swords.r1 = [{ choice: ["Item.new", "Item.other"] }];
   selected.push("Item.other");
   await claimRewards(character, { reconcile: true });
   assert.deepEqual(character.items.map((item) => item.data.name), ["Item.old", "Item.other"]);
@@ -231,7 +231,7 @@ test("manual reconciliation recognizes an owned choice without prompting", async
   reset();
   source("Item.heal", "spell");
   source("Item.other", "spell");
-  rewards = { faith: { r3: ["Item.heal", "Item.other"] } };
+  rewards = { faith: { r3: [{ choice: ["Item.heal", "Item.other"] }] } };
   const character = actor();
   await character.setFlag(MODULE, "talents.faith", { rank: "D+" });
   character.items.push({ _stats: { duplicateSource: "Item.heal" }, getFlag: () => undefined });
@@ -244,7 +244,7 @@ test("manual reconciliation recognizes an owned choice without prompting", async
 test("deferring a reward choice does not prevent later ranks from being reconciled", async () => {
   reset();
   for (const uuid of ["Item.a", "Item.b", "Item.later"]) source(uuid);
-  rewards = { faith: { r1: ["Item.a", "Item.b"], r3: ["Item.later"] } };
+  rewards = { faith: { r1: [{ choice: ["Item.a", "Item.b"] }], r3: ["Item.later"] } };
   const character = actor();
   await character.setFlag(MODULE, "talents.faith", { rank: "D+" });
   selected.push(null);
@@ -265,18 +265,16 @@ test("manual reconciliation is queued behind an in-progress automatic reward che
   assert.deepEqual(character.items.map((item) => item.data.name), ["Item.heal"]);
 });
 
-test("manual reconciliation leaves higher-rank rewards alone and rejects ambiguous prior matches", async () => {
+test("manual reconciliation leaves higher-rank rewards alone and keeps a relinked pick", async () => {
   reset();
-  for (const uuid of ["Item.a", "Item.b", "Item.c", "Item.d", "Item.high"]) source(uuid);
-  rewards = { swords: { r1: [["Item.a", "Item.b"]], r3: ["Item.high"] } };
+  for (const uuid of ["Item.a", "Item.b", "Item.c", "Item.high"]) source(uuid);
+  rewards = { swords: { r1: ["Item.a", "Item.b"], r3: ["Item.high"] } };
   const character = actor();
   await editTalentField(character, "swords", "rank", "E+");
-  rewards.swords.r1 = [["Item.a", "Item.c"], ["Item.b", "Item.d"]];
-  selected.push("Item.a");
+  rewards.swords.r1 = [{ choice: ["Item.a", "Item.c"] }, "Item.b"];
   await claimRewards(character, { reconcile: true });
-  assert.equal(prompts.length, 1);
-  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.a", "Item.b", "Item.c"]);
-  assert.equal(character.items.some((item) => item.data.name === "Item.high"), false);
+  assert.equal(prompts.length, 0);
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.a", "Item.b"]);
 });
 
 test("the sheet shows total XP and its claim button reconciles missing rewards", async () => {
@@ -371,7 +369,7 @@ test("character creation grants single E rewards but defers choices until the sh
   source("Item.sword");
   source("Item.fire");
   source("Item.wind");
-  rewards = { swords: { r0: ["Item.sword"] }, reason: { r0: ["Item.fire", "Item.wind"] } };
+  rewards = { swords: { r0: ["Item.sword"] }, reason: { r0: [{ choice: ["Item.fire", "Item.wind"] }] } };
   await claimRewards(character, { startingOnly: true });
   assert.deepEqual(character.items.map((item) => item.data.name), ["Item.sword"]);
   assert.equal(prompts.length, 0);
@@ -386,7 +384,7 @@ test("opening a sheet during starting rewards processes deferred choices afterwa
   source("Item.sword");
   source("Item.fire");
   source("Item.wind");
-  rewards = { swords: { r0: ["Item.sword"] }, reason: { r0: ["Item.fire", "Item.wind"] } };
+  rewards = { swords: { r0: ["Item.sword"] }, reason: { r0: [{ choice: ["Item.fire", "Item.wind"] }] } };
   selected.push("Item.fire");
   const starting = claimRewards(character, { startingOnly: true });
   const opened = claimRewards(character);
@@ -400,7 +398,7 @@ test("rank jumps regrant deleted rewards, but retain rewards that still exist", 
   source("Item.eplus");
   source("Item.spell", "spell");
   source("Item.weapon", "weapon");
-  rewards = { swords: { r1: ["Item.eplus"], r3: ["Item.spell", "Item.weapon"] } };
+  rewards = { swords: { r1: ["Item.eplus"], r3: [{ choice: ["Item.spell", "Item.weapon"] }] } };
   selected.push("Item.weapon");
 
   await editTalentField(character, "swords", "rank", "D+");
@@ -454,7 +452,7 @@ test("promotion grants rewards and a deferred choice can be claimed later", asyn
   await character.setFlag(MODULE, "talents.swords", { rank: "E", allocated: 1, cost: 1 });
   source("Item.first");
   source("Item.second");
-  rewards = { swords: { r1: ["Item.first", "Item.second"] } };
+  rewards = { swords: { r1: [{ choice: ["Item.first", "Item.second"] }] } };
   selected.push(null);
   assert.equal(await promoteTalent(character, "swords"), true);
   assert.equal(character.items.length, 0);
@@ -467,7 +465,7 @@ test("missing sources do not grant an arbitrary choice and remain retryable", as
   reset();
   const character = actor("E+");
   source("Item.first");
-  rewards = { swords: { r1: ["Item.first", "Item.missing"] } };
+  rewards = { swords: { r1: [{ choice: ["Item.first", "Item.missing"] }] } };
   await claimRewards(character);
   assert.equal(character.items.length, 0);
   assert.equal(prompts.length, 0);
@@ -515,7 +513,7 @@ test("a rank lowered while a choice is open cannot grant that reward", async () 
   const character = actor("E+");
   source("Item.first");
   source("Item.second");
-  rewards = { swords: { r1: ["Item.first", "Item.second"] } };
+  rewards = { swords: { r1: [{ choice: ["Item.first", "Item.second"] }] } };
   const wait = foundry.applications.api.DialogV2.wait;
   foundry.applications.api.DialogV2.wait = async () => {
     await character.setFlag(MODULE, "talents.swords", { rank: "E" });
@@ -568,7 +566,7 @@ test("settings expose eight choices and grant a selected eighth reward", async (
   reset();
   const choices = Array.from({ length: 8 }, (_, index) => `Item.choice${index + 1}`);
   for (const uuid of choices) source(uuid);
-  rewards = { swords: { r1: choices.slice(0, 5) } };
+  rewards = { swords: { r1: [{ choice: choices.slice(0, 5) }] } };
   const context = await new RewardSettings()._prepareContext();
   const row = context.talents.find((talent) => talent.id === "swords").ranks[1];
   assert.deepEqual(context.choiceNumbers, [1, 2, 3, 4, 5, 6, 7, 8]);
@@ -576,7 +574,8 @@ test("settings expose eight choices and grant a selected eighth reward", async (
   const inputs = choices.map((value) => ({ value, dataset: { talent: "swords", rank: "r1" } }));
   game.settings.set = async (_module, _key, value) => { rewards = value; };
   await RewardSettings.save.call({
-    element: { querySelectorAll: () => inputs },
+    element: { querySelectorAll: (selector) => selector === "[data-reward-input]"
+      ? inputs : Array.from({ length: 7 }, () => ({ checked: true })).filter(() => selector.includes('"swords"') && selector.includes('"r1"')) },
     close: async () => {}
   });
   const restored = await new RewardSettings()._prepareContext();
@@ -588,7 +587,7 @@ test("settings expose eight choices and grant a selected eighth reward", async (
   assert.equal(character.items[0].data.name, choices[7]);
 });
 
-test("settings save and reload adjacent links as separate choices and bundles", async () => {
+test("settings save and reload adjacent links as choice groups", async () => {
   reset();
   const uuids = ["Item.a", "Item.b", "Item.c", "Item.d", "Item.e"];
   uuids.forEach((uuid) => source(uuid));
@@ -603,7 +602,7 @@ test("settings save and reload adjacent links as separate choices and bundles", 
   };
   game.settings.set = async (_module, _key, value) => { rewards = value; };
   await RewardSettings.save.call(app);
-  assert.deepEqual(rewards.faith.r3, [["Item.a", "Item.b", "Item.c"], ["Item.d", "Item.e"]]);
+  assert.deepEqual(rewards.faith.r3, [{ choice: ["Item.a", "Item.b", "Item.c"] }, { choice: ["Item.d", "Item.e"] }]);
   const context = await new RewardSettings()._prepareContext();
   const row = context.talents.find((talent) => talent.id === "faith").ranks[3];
   assert.deepEqual(row.choices.slice(0, 5).map((choice) => choice.value), uuids);
@@ -634,14 +633,14 @@ test("one linked bundle grants all its items with one notification and no prompt
   assert.equal(character.items.length, 2);
 });
 
-test("a chosen bundle is granted while other choices are not, and its items can be previewed", async () => {
+test("one item is chosen from a linked group, unlinked items are all granted, and choices can be previewed", async () => {
   reset();
   const first = source("Item.first");
   const spell = source("Item.spell", "spell");
   const prowess = source("Item.prowess");
   const opened = [];
   for (const item of [first, spell, prowess]) item.sheet = { render: () => opened.push(item.uuid) };
-  rewards = { swords: { r1: ["Item.first", ["Item.spell", "Item.prowess"]] } };
+  rewards = { swords: { r1: [{ choice: ["Item.first", "Item.spell"] }, "Item.prowess"] } };
   const character = actor("E+");
   const wait = foundry.applications.api.DialogV2.wait;
   foundry.applications.api.DialogV2.wait = async (options) => {
@@ -658,7 +657,7 @@ test("a chosen bundle is granted while other choices are not, and its items can 
     select.value = "Item.spell";
     listeners.change();
     assert.deepEqual(groups.map((group) => group.hidden), [true, false]);
-    listeners.click({ target: { closest: () => ({ dataset: { rewardPreview: "Item.prowess" } }) } });
+    listeners.click({ target: { closest: () => ({ dataset: { rewardPreview: "Item.spell" } }) } });
     return select.value;
   };
   try {
@@ -666,9 +665,24 @@ test("a chosen bundle is granted while other choices are not, and its items can 
   } finally {
     foundry.applications.api.DialogV2.wait = wait;
   }
-  assert.deepEqual(opened, ["Item.prowess"]);
+  assert.deepEqual(opened, ["Item.spell"]);
   assert.deepEqual(character.items.map((item) => item.data.name), ["Item.spell", "Item.prowess"]);
-  assert.equal(prompts[0].items[1].members.length, 2);
+  assert.deepEqual(prompts[0].items.map((item) => item.uuid), ["Item.first", "Item.spell"]);
+});
+
+test("deferring a linked choice grants the other items and offers the choice again", async () => {
+  reset();
+  for (const uuid of ["Item.a", "Item.b", "Item.c", "Item.d", "Item.e"]) source(uuid);
+  rewards = { swords: { r1: [{ choice: ["Item.a", "Item.b", "Item.c"] }, "Item.d", "Item.e"] } };
+  const character = actor("E+");
+  selected.push(null);
+  await claimRewards(character);
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.d", "Item.e"]);
+  assert.equal(character.getFlag(MODULE, "rewardClaims.swords.r1"), undefined);
+  selected.push("Item.b");
+  await claimRewards(character);
+  assert.deepEqual(character.items.map((item) => item.data.name), ["Item.d", "Item.e", "Item.b"]);
+  assert.deepEqual(character.getFlag(MODULE, "rewardClaims.swords.r1").uuids, ["Item.b", "Item.d", "Item.e"]);
 });
 
 test("partially deleted bundle is restored on re-promotion without duplicating retained items", async () => {
@@ -687,12 +701,12 @@ test("partially deleted bundle is restored on re-promotion without duplicating r
   assert.doesNotMatch(notifications.at(-1), /Item.a/);
 });
 
-test("a partial creation failure retries the chosen bundle without duplication or a new choice", async () => {
+test("a partial creation failure retries the chosen items without duplication or a new choice", async () => {
   reset();
   source("Item.a");
   source("Item.b");
   source("Item.other");
-  rewards = { swords: { r1: [["Item.a", "Item.b"], "Item.other"] } };
+  rewards = { swords: { r1: [{ choice: ["Item.a", "Item.other"] }, "Item.b"] } };
   const character = actor("E+");
   const create = character.createEmbeddedDocuments;
   let fail = true;

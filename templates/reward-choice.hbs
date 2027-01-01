@@ -4,10 +4,8 @@
   <option value="{{item.uuid}}">{{item.name}} ({{item.type}})</option>
   {{/each}}
 </select>
-{{#each items as |choice|}}
-<div data-preview-group="{{choice.uuid}}" hidden>
-  {{#each choice.members as |item|}}
+{{#each items as |item|}}
+<div data-preview-group="{{item.uuid}}" hidden>
   <button type="button" data-reward-preview="{{item.uuid}}">{{item.name}}</button>
-  {{/each}}
 </div>
 {{/each}}
