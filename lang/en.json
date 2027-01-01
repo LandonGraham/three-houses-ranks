@@ -13,6 +13,16 @@
     "FeatureType": {
       "EarnableSkill": "Earnable Skill"
     },
+    "Equipped": {
+      "Title": "Equipped Earnable Skills",
+      "Hint": "Drag a feature from this actor's sheet here to equip it.",
+      "Unequip": "Unequip",
+      "InvalidItem": "Only features already on this actor can be equipped.",
+      "Full": "Only five features can be equipped at once.",
+      "NoPermission": "You do not have permission to change this actor.",
+      "CreateFailed": "Foundry did not create the equipped feature effect.",
+      "Error": "Could not update equipped features: {error}"
+    },
     "Rewards": {
       "SettingsTitle": "Rank Rewards",
       "SettingsButton": "Configure Rank Rewards",

@@ -1,0 +1,22 @@
+<section class="thr-equipped-skills card" aria-label="{{localize 'THR.Equipped.Title'}}">
+  <header class="thr-equipped-header">
+    <h3>{{localize "THR.Equipped.Title"}}</h3>
+    <span>{{count}} / {{limit}}</span>
+  </header>
+  {{#if editable}}<p>{{localize "THR.Equipped.Hint"}}</p>{{/if}}
+  <ol>
+    {{#each skills as |skill|}}
+    <li>
+      <img src="{{skill.img}}" alt="">
+      <span>{{skill.name}}</span>
+      {{#if ../editable}}
+      <button type="button" data-thr-unequip="{{skill.id}}"
+              aria-label="{{localize 'THR.Equipped.Unequip'}}: {{skill.name}}"
+              data-tooltip="{{localize 'THR.Equipped.Unequip'}}">
+        <i class="fa-solid fa-xmark" inert></i>
+      </button>
+      {{/if}}
+    </li>
+    {{/each}}
+  </ol>
+</section>
