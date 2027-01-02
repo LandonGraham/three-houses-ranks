@@ -1,6 +1,7 @@
 import { MODULE_ID, SUPPORTED_ACTOR_TYPES, EARNABLE_SKILL_TYPE } from "./config.js";
 
 const EQUIPPED = "equipped";
+const PERSONAL = "personalAbility";
 const PLACEHOLDER = "equippedSkill";
 const ICON_OWNER = "equippedSkillIcon";
 const LIMIT = 5;
@@ -19,7 +20,12 @@ function equippedIds(actor) {
   // Actors equipped before the list was stored only have placeholder effects.
   const ids = actor.getFlag(MODULE_ID, EQUIPPED)
     ?? placeholders(actor).map((effect) => effect.getFlag(MODULE_ID, PLACEHOLDER));
-  return [...new Set(ids)].filter((id) => actor.items.get(id)?.type === "feat");
+  return [...new Set(ids)].filter((id) => id !== personalId(actor) && actor.items.get(id)?.type === "feat");
+}
+
+function personalId(actor) {
+  const id = actor.getFlag(MODULE_ID, PERSONAL);
+  return actor.items.get(id)?.type === "feat" ? id : null;
 }
 
 function isEarnableSkill(item) {
@@ -102,7 +108,7 @@ async function applyEquipment(actor) {
   }
   for (const item of [...actor.items]) {
     if (item.type !== "feat") continue;
-    const isEquipped = equipped.includes(item.id);
+    const isEquipped = equipped.includes(item.id) || personalId(actor) === item.id;
     await syncEffects(item, isEquipped);
     await syncPlaceholder(actor, item, isEquipped);
   }
@@ -117,14 +123,23 @@ function assertOwner(actor) {
   if (!actor.isOwner) throw new Error(game.i18n.localize("THR.Equipped.NoPermission"));
 }
 
-export function equipSkill(actor, item) {
+export function equipSkill(actor, item, personal = false) {
   return queue(actor, async () => {
     assertOwner(actor);
     if (item?.type !== "feat" || item.parent !== actor || actor.items.get(item.id) !== item) {
       throw new Error(game.i18n.localize("THR.Equipped.InvalidItem"));
     }
     const equipped = equippedIds(actor);
-    if (!equipped.includes(item.id)) {
+    const currentPersonal = personalId(actor);
+    if (personal) {
+      if (currentPersonal && currentPersonal !== item.id) {
+        throw new Error(game.i18n.localize("THR.Equipped.PersonalFull"));
+      }
+      if (equipped.includes(item.id)) throw new Error(game.i18n.localize("THR.Equipped.AlreadyEquipped"));
+      if (currentPersonal !== item.id) await actor.setFlag(MODULE_ID, PERSONAL, item.id);
+    } else if (currentPersonal === item.id) {
+      throw new Error(game.i18n.localize("THR.Equipped.AlreadyEquipped"));
+    } else if (!equipped.includes(item.id)) {
       if (equipped.length >= LIMIT) throw new Error(game.i18n.localize("THR.Equipped.Full"));
       await actor.setFlag(MODULE_ID, EQUIPPED, [...equipped, item.id]);
     }
@@ -135,6 +150,9 @@ export function equipSkill(actor, item) {
 export function unequipSkill(actor, itemId) {
   return queue(actor, async () => {
     assertOwner(actor);
+    if (actor.getFlag(MODULE_ID, PERSONAL) === itemId) {
+      await actor.setFlag(MODULE_ID, PERSONAL, null);
+    }
     await actor.setFlag(MODULE_ID, EQUIPPED, equippedIds(actor).filter((id) => id !== itemId));
     await applyEquipment(actor);
   });
@@ -163,9 +181,10 @@ async function renderSection(sheet, html) {
   if (!root || root.querySelector(".thr-equipped-skills")) return;
   syncEquippedSkills(actor).catch(report);
   const skills = equippedIds(actor).map((id) => actor.items.get(id));
+  const personal = actor.items.get(personalId(actor));
   const content = await foundry.applications.handlebars.renderTemplate(
     `modules/${MODULE_ID}/templates/equipped-skills.hbs`,
-    { skills, editable: actor.isOwner, count: skills.length, limit: LIMIT }
+    { skills, personal, editable: actor.isOwner, count: skills.length, limit: LIMIT }
   );
   if (!root.isConnected || root.querySelector(".thr-equipped-skills")) return;
   root.insertAdjacentHTML("afterbegin", content);
@@ -185,7 +204,7 @@ async function renderSection(sheet, html) {
         throw new Error(game.i18n.localize("THR.Equipped.InvalidItem"));
       }
       const item = await fromUuid(data.uuid);
-      await equipSkill(actor, item);
+      await equipSkill(actor, item, Boolean(event.target.closest("[data-thr-personal-slot]")));
       await refresh(sheet);
     } catch (error) {
       report(error);
