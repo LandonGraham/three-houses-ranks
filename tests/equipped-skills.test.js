@@ -22,7 +22,7 @@ let rendered;
 let resolved;
 globalThis.fromUuid = async () => resolved;
 
-const { equipSkill, unequipSkill, registerEquippedSkills } = await import("../scripts/equipped-skills.js");
+const { equipSkill, unequipSkill, syncEquippedSkills, registerEquippedSkills } = await import("../scripts/equipped-skills.js");
 registerEquippedSkills();
 const MODULE = "three-houses-ranks";
 
@@ -82,6 +82,26 @@ function makeEffect(parent, data = {}) {
 
 const EARNABLE = "threeHousesRanksEarnableSkill";
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test("actors synced together never share operation options", async () => {
+  const effects = [];
+  for (const type of ["character", "npc"]) {
+    const item = makeFeature(makeActor(type), "skill", "feat", EARNABLE);
+    const effect = makeEffect(item);
+    const update = effect.update;
+    // Like Foundry, write the parent into the options and read it back later.
+    effect.update = async function (changes, operation) {
+      operation.parent = item;
+      await settle();
+      assert.equal(operation.parent, item);
+      await update.call(this, changes);
+    };
+    item.effects.push(effect);
+    effects.push({ actor: item.parent, effect });
+  }
+  await Promise.all(effects.map(({ actor }) => syncEquippedSkills(actor)));
+  assert.deepEqual(effects.map(({ effect }) => effect.disabled), [true, true]);
+});
 
 function makeSkill(actor, id, ...effects) {
   const item = makeFeature(actor, id, "feat", EARNABLE);

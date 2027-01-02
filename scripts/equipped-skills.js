@@ -5,7 +5,8 @@ const PLACEHOLDER = "equippedSkill";
 const ICON_OWNER = "equippedSkillIcon";
 const LIMIT = 5;
 const queues = new WeakMap();
-const syncOption = { thrEquippedSkillSync: true };
+// Must be a new object each time: Foundry writes the target's parent into it.
+const syncOption = () => ({ thrEquippedSkillSync: true });
 
 function placeholders(actor, itemId) {
   return actor.effects.filter((effect) => {
@@ -61,7 +62,7 @@ async function syncEffects(item, equipped) {
       changes.showIcon = CONST.ACTIVE_EFFECT_SHOW_ICON.NEVER;
       changes[`flags.${MODULE_ID}.-=${ICON_OWNER}`] = null;
     }
-    if (Object.keys(changes).length) await effect.update(changes, syncOption);
+    if (Object.keys(changes).length) await effect.update(changes, syncOption());
   }
 }
 
@@ -72,9 +73,9 @@ async function syncPlaceholder(actor, item, equipped) {
     ? !passives.length
     : !passives.some((effect) => !effect.disabled));
   const [current, ...extra] = placeholders(actor, item.id);
-  for (const effect of extra) await effect.delete(syncOption);
+  for (const effect of extra) await effect.delete(syncOption());
   if (!needed) {
-    if (current) await current.delete(syncOption);
+    if (current) await current.delete(syncOption());
   } else if (!current) {
     const created = await actor.createEmbeddedDocuments("ActiveEffect", [{
       name: item.name,
@@ -82,10 +83,10 @@ async function syncPlaceholder(actor, item, equipped) {
       origin: item.uuid,
       showIcon: CONST.ACTIVE_EFFECT_SHOW_ICON.ALWAYS,
       flags: { [MODULE_ID]: { [PLACEHOLDER]: item.id } }
-    }], syncOption);
+    }], syncOption());
     if (!created?.length) throw new Error(game.i18n.localize("THR.Equipped.CreateFailed"));
   } else if (current.name !== item.name || current.img !== item.img) {
-    await current.update({ name: item.name, img: item.img }, syncOption);
+    await current.update({ name: item.name, img: item.img }, syncOption());
   }
 }
 
@@ -97,7 +98,7 @@ async function applyEquipment(actor) {
     await actor.setFlag(MODULE_ID, EQUIPPED, equipped);
   }
   for (const effect of placeholders(actor)) {
-    if (!actor.items.get(effect.getFlag(MODULE_ID, PLACEHOLDER))) await effect.delete(syncOption);
+    if (!actor.items.get(effect.getFlag(MODULE_ID, PLACEHOLDER))) await effect.delete(syncOption());
   }
   for (const item of [...actor.items]) {
     if (item.type !== "feat") continue;
