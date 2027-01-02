@@ -8,7 +8,7 @@
 // which means "run this function the first time that event happens".
 // ---------------------------------------------------------------------------
 
-import { MODULE_ID } from "./config.js";
+import { MODULE_ID, EARNABLE_SKILL_TYPE } from "./config.js";
 import { registerSettings } from "./settings.js";
 import { registerSheetTab } from "./sheet-tab.js";
 import { api } from "./api.js";
@@ -18,7 +18,7 @@ import { registerEquippedSkills } from "./equipped-skills.js";
 // "init": the earliest point where settings can be registered.
 Hooks.once("init", () => {
   registerSettings();
-  CONFIG.DND5E.featureTypes.threeHousesRanksEarnableSkill = {
+  CONFIG.DND5E.featureTypes[EARNABLE_SKILL_TYPE] = {
     label: "THR.FeatureType.EarnableSkill"
   };
 });

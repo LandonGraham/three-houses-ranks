@@ -22,11 +22,12 @@ Character and NPC sheets (vehicles and groups are excluded).
 - An **Earnable Skill** type for generic Feature items, selectable on the item's Details tab.
 - The Features tab has an **Equipped Earnable Skills** section for up to five features.
   Drag a feature already on the actor into it; use the X button to unequip it.
-  Equipping adds a visible token icon and makes the feature's active effects visible.
-  Unequipping removes the added icon and hides those effects without changing their
-  mechanical application: their **Show Icon?** setting becomes **Never**. Disabled
-  or non-transferred effects are not activated. Avoid equipping features on the same
-  actor from multiple clients at once.
+  An Earnable Skill's passive (transferred) effects are enabled and shown on the token
+  only while it is equipped; unequipped skills, including newly earned ones, are disabled.
+  Other features keep their effects' enabled state; only their icons are shown or hidden.
+  A feature with no passive effect to show gets an icon-only effect with no changes while
+  equipped. Effects not transferred to the actor are left alone. Avoid equipping features
+  on the same actor from multiple clients at once.
 - Configurable rank rewards: each talent and rank can grant up to eight Items.
   Link adjacent items to have the owner choose one of them instead.
 
