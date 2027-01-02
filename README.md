@@ -21,8 +21,9 @@ Character and NPC sheets (vehicles and groups are excluded).
   the Budding slot to toggle Budding. The rank dropdown and XP pool are also edit-mode only.
 - An **Earnable Skill** type for generic Feature items, selectable on the item's Details tab.
   The **Create Item** dialog also offers it directly (it creates a Feature of that type).
-- The Features tab has an **Equipped Earnable Skills** section for up to five features.
-  Drag a feature already on the actor into it; use the X button to unequip it.
+- The Features tab has an **Equipped Skills** section for up to five features, plus a
+  separate **Personal Ability** slot. Drag a feature already on the actor into the desired
+  area; use the X button to unequip it. A feature can occupy only one slot.
   An Earnable Skill's passive (transferred) effects are enabled and shown on the token
   only while it is equipped; unequipped skills, including newly earned ones, are disabled.
   Other features keep their effects' enabled state; only their icons are shown or hidden.

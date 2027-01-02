@@ -199,6 +199,85 @@ test("only owned features are accepted and the limit survives simultaneous reque
   await assert.rejects(unequipSkill(actor, features[0].id), /NoPermission/);
 });
 
+test("the personal ability slot is independent and uses the same effects on characters and NPCs", async () => {
+  for (const type of ["character", "npc"]) {
+    const actor = makeActor(type);
+    const skills = Array.from({ length: 5 }, (_, i) => makeSkill(actor, `skill${i}`));
+    for (const skill of skills) await equipSkill(actor, skill);
+    const personal = makeSkill(actor, "personal", { disabled: true });
+    await equipSkill(actor, personal, true);
+    assert.equal(actor.flags.personalAbility, personal.id);
+    assert.equal(actor.flags.equipped.length, 5);
+    assert.equal(personal.effects[0].disabled, false);
+    assert.equal(personal.effects[0].showIcon, 2);
+    await syncEquippedSkills(actor);
+    assert.equal(personal.effects[0].disabled, false);
+    await unequipSkill(actor, personal.id);
+    assert.equal(personal.effects[0].disabled, true);
+    assert.equal(actor.flags.personalAbility, null);
+    assert.equal(actor.flags.equipped.length, 5);
+  }
+});
+
+test("personal slot enforces ownership, single occupancy and no duplicate features", async () => {
+  const actor = makeActor();
+  const other = makeActor();
+  await assert.rejects(equipSkill(actor, makeFeature(other, "foreign"), true), /InvalidItem/);
+  await assert.rejects(equipSkill(actor, makeFeature(actor, "spell", "spell"), true), /InvalidItem/);
+  const personal = makeFeature(actor, "personal");
+  const skill = makeFeature(actor, "skill");
+  await equipSkill(actor, personal, true);
+  assert.equal(actor.effects.length, 1);
+  await assert.rejects(equipSkill(actor, skill, true), /PersonalFull/);
+  await assert.rejects(equipSkill(actor, personal), /AlreadyEquipped/);
+  await equipSkill(actor, skill);
+  await unequipSkill(actor, personal.id);
+  assert.equal(actor.effects.length, 1);
+  await assert.rejects(equipSkill(actor, skill, true), /AlreadyEquipped/);
+  actor.isOwner = false;
+  await assert.rejects(equipSkill(actor, personal, true), /NoPermission/);
+});
+
+test("personal ability placeholders do not become legacy skill slots and can be removed manually", async () => {
+  const actor = makeActor();
+  const item = makeSkill(actor, "personal");
+  await equipSkill(actor, item, true);
+  await syncEquippedSkills(actor);
+  assert.equal(actor.flags.equipped, undefined);
+  const marker = actor.effects[0];
+  await marker.delete();
+  hooks.deleteActiveEffect(marker, {}, "owner");
+  await settle();
+  assert.equal(actor.flags.personalAbility, null);
+  assert.deepEqual(actor.flags.equipped, []);
+});
+
+test("legacy equipped skills are preserved when adding a personal ability", async () => {
+  const actor = makeActor();
+  const oldSkill = makeSkill(actor, "old");
+  actor.effects.push(makeEffect(actor, { flags: { [MODULE]: { equippedSkill: oldSkill.id } } }));
+  const personal = makeSkill(actor, "personal");
+  await equipSkill(actor, personal, true);
+  assert.deepEqual(actor.flags.equipped, [oldSkill.id]);
+  assert.equal(actor.flags.personalAbility, personal.id);
+  await unequipSkill(actor, personal.id);
+  assert.deepEqual(actor.flags.equipped, [oldSkill.id]);
+  assert.equal(actor.effects.length, 1);
+});
+
+test("deleting a personal ability clears its placeholder and allows a replacement", async () => {
+  const actor = makeActor();
+  const item = makeSkill(actor, "personal");
+  await equipSkill(actor, item, true);
+  actor.items.splice(actor.items.indexOf(item), 1);
+  hooks.deleteItem(item, {}, "owner");
+  await settle();
+  assert.equal(actor.effects.length, 0);
+  const replacement = makeSkill(actor, "replacement");
+  await equipSkill(actor, replacement, true);
+  assert.equal(actor.flags.personalAbility, replacement.id);
+});
+
 test("deleting an equipped feature removes its placeholder and frees the slot", async () => {
   const actor = makeActor();
   const item = makeFeature(actor, "skill");
@@ -253,7 +332,7 @@ test("features section accepts drops and removes features without passing the dr
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(rendered.limit, 5);
   resolved = item;
-  const event = { data: { type: "Item", uuid: item.uuid }, preventDefault() {}, stopPropagation() { this.stopped = true; } };
+  const event = { target: { closest: () => null }, data: { type: "Item", uuid: item.uuid }, preventDefault() {}, stopPropagation() { this.stopped = true; } };
   await listeners.drop(event);
   assert.equal(event.stopped, true);
   assert.equal(actor.effects.length, 1);
@@ -263,4 +342,18 @@ test("features section accepts drops and removes features without passing the dr
   });
   assert.equal(actor.effects.length, 0);
   assert.equal(refreshed, 2);
+  const personal = makeFeature(actor, "personal");
+  resolved = personal;
+  await listeners.drop({
+    target: { closest: () => ({}) }, data: { type: "Item", uuid: personal.uuid },
+    preventDefault() {}, stopPropagation() {}
+  });
+  assert.equal(actor.flags.personalAbility, personal.id);
+  assert.deepEqual(actor.flags.equipped, []);
+  await listeners.click({
+    target: { closest: () => ({ dataset: { thrUnequip: personal.id } }) },
+    preventDefault() {}, stopPropagation() {}
+  });
+  assert.equal(actor.flags.personalAbility, null);
+  assert.equal(refreshed, 4);
 });

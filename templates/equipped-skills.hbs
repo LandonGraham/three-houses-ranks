@@ -1,4 +1,25 @@
 <section class="thr-equipped-skills card" aria-label="{{localize 'THR.Equipped.Title'}}">
+  <div class="thr-personal-slot" data-thr-personal-slot>
+    <header class="thr-equipped-header">
+      <h3>{{localize "THR.Equipped.Personal"}}</h3>
+      <span>{{#if personal}}1{{else}}0{{/if}} / 1</span>
+    </header>
+    {{#if personal}}
+    <ol><li>
+      <img src="{{personal.img}}" alt="">
+      <span>{{personal.name}}</span>
+      {{#if editable}}
+      <button type="button" data-thr-unequip="{{personal.id}}"
+              aria-label="{{localize 'THR.Equipped.Unequip'}}: {{personal.name}}"
+              data-tooltip="{{localize 'THR.Equipped.Unequip'}}">
+        <i class="fa-solid fa-xmark" inert></i>
+      </button>
+      {{/if}}
+    </li></ol>
+    {{else}}
+    {{#if editable}}<p>{{localize "THR.Equipped.PersonalHint"}}</p>{{/if}}
+    {{/if}}
+  </div>
   <header class="thr-equipped-header">
     <h3>{{localize "THR.Equipped.Title"}}</h3>
     <span>{{count}} / {{limit}}</span>

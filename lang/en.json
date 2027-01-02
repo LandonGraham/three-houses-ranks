@@ -14,11 +14,15 @@
       "EarnableSkill": "Earnable Skill"
     },
     "Equipped": {
-      "Title": "Equipped Earnable Skills",
+      "Title": "Equipped Skills",
+      "Personal": "Personal Ability",
+      "PersonalHint": "Drag a feature here to equip it as the personal ability.",
       "Hint": "Drag a feature from this actor's sheet here to equip it.",
       "Unequip": "Unequip",
       "InvalidItem": "Only features already on this actor can be equipped.",
       "Full": "Only five features can be equipped at once.",
+      "PersonalFull": "Unequip the current personal ability before adding another.",
+      "AlreadyEquipped": "That feature is already equipped in another slot.",
       "NoPermission": "You do not have permission to change this actor.",
       "CreateFailed": "Foundry did not create the equipped feature effect.",
       "Error": "Could not update equipped features: {error}"
