@@ -357,3 +357,34 @@ test("features section accepts drops and removes features without passing the dr
   assert.equal(actor.flags.personalAbility, null);
   assert.equal(refreshed, 4);
 });
+
+test("sheet render receives empty and occupied slot state after equipping and unequipping", async () => {
+  const actor = makeActor();
+  const skill = makeFeature(actor, "skill");
+  const personal = makeFeature(actor, "personal");
+  const root = {
+    isConnected: true,
+    querySelector: () => null,
+    insertAdjacentHTML: () => {}
+  };
+  // Rendering is stopped after the template context is prepared.
+  const html = { querySelector: () => root };
+  const sheet = { actor: { ...actor, isOwner: false }, render: async () => {} };
+  async function render() {
+    hooks.renderActorSheetV2(sheet, html);
+    await settle();
+  }
+  await render();
+  assert.equal(rendered.count, 0);
+  assert.equal(rendered.personal, undefined);
+  await equipSkill(actor, skill);
+  await equipSkill(actor, personal, true);
+  await render();
+  assert.equal(rendered.count, 1);
+  assert.equal(rendered.personal, personal);
+  await unequipSkill(actor, skill.id);
+  await unequipSkill(actor, personal.id);
+  await render();
+  assert.equal(rendered.count, 0);
+  assert.equal(rendered.personal, undefined);
+});
