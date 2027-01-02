@@ -1,6 +1,6 @@
 <section class="thr-equipped-skills card" aria-label="{{localize 'THR.Equipped.Title'}}">
   <div class="thr-personal-slot" data-thr-personal-slot>
-    <header class="thr-equipped-header">
+    <header class="header thr-equipped-header">
       <h3>{{localize "THR.Equipped.Personal"}}</h3>
       <span>{{#if personal}}1{{else}}0{{/if}} / 1</span>
     </header>
@@ -20,11 +20,11 @@
     {{#if editable}}<p>{{localize "THR.Equipped.PersonalHint"}}</p>{{/if}}
     {{/if}}
   </div>
-  <header class="thr-equipped-header">
+  <header class="header thr-equipped-header">
     <h3>{{localize "THR.Equipped.Title"}}</h3>
     <span>{{count}} / {{limit}}</span>
   </header>
-  {{#if editable}}<p>{{localize "THR.Equipped.Hint"}}</p>{{/if}}
+  {{#unless skills}}{{#if editable}}<p>{{localize "THR.Equipped.Hint"}}</p>{{/if}}{{/unless}}
   <ol>
     {{#each skills as |skill|}}
     <li>
