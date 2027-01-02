@@ -20,6 +20,7 @@ Character and NPC sheets (vehicles and groups are excluded).
 - In edit mode, click the Strength/Weakness icon slot to cycle Neutral/Strength/Weakness and
   the Budding slot to toggle Budding. The rank dropdown and XP pool are also edit-mode only.
 - An **Earnable Skill** type for generic Feature items, selectable on the item's Details tab.
+  The **Create Item** dialog also offers it directly (it creates a Feature of that type).
 - The Features tab has an **Equipped Earnable Skills** section for up to five features.
   Drag a feature already on the actor into it; use the X button to unequip it.
   An Earnable Skill's passive (transferred) effects are enabled and shown on the token
