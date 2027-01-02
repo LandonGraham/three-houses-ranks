@@ -13,6 +13,9 @@ export const MODULE_ID = "three-houses-ranks";
 // a different format (for example "webp").
 export const IMAGE_EXT = "png";
 
+// The dnd5e feature type key for Earnable Skills.
+export const EARNABLE_SKILL_TYPE = "threeHousesRanksEarnableSkill";
+
 // The only actor types that get a Talents tab (vehicles and groups do not).
 export const SUPPORTED_ACTOR_TYPES = ["character", "npc"];
 

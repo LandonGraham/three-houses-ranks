@@ -1,20 +1,35 @@
-import { MODULE_ID, SUPPORTED_ACTOR_TYPES } from "./config.js";
+import { MODULE_ID, SUPPORTED_ACTOR_TYPES, EARNABLE_SKILL_TYPE } from "./config.js";
 
-const MARKER = "equippedSkill";
+const EQUIPPED = "equipped";
+const PLACEHOLDER = "equippedSkill";
 const ICON_OWNER = "equippedSkillIcon";
 const LIMIT = 5;
 const queues = new WeakMap();
 const syncOption = { thrEquippedSkillSync: true };
 
-function markerFor(actor, itemId) {
-  return actor.effects.find((effect) => effect.getFlag(MODULE_ID, MARKER) === itemId);
+function placeholders(actor, itemId) {
+  return actor.effects.filter((effect) => {
+    const marked = effect.getFlag(MODULE_ID, PLACEHOLDER);
+    return itemId ? marked === itemId : Boolean(marked);
+  });
 }
 
-function featureEffects(actor, item) {
-  return [...actor.allApplicableEffects()].filter((effect) =>
-    !effect.getFlag(MODULE_ID, MARKER)
-    && (effect.parent === item || effect.origin === item.uuid || effect.origin?.startsWith(`${item.uuid}.`))
-  );
+function equippedIds(actor) {
+  // Actors equipped before the list was stored only have placeholder effects.
+  const ids = actor.getFlag(MODULE_ID, EQUIPPED)
+    ?? placeholders(actor).map((effect) => effect.getFlag(MODULE_ID, PLACEHOLDER));
+  return [...new Set(ids)].filter((id) => actor.items.get(id)?.type === "feat");
+}
+
+function isEarnableSkill(item) {
+  return item.system?.type?.value === EARNABLE_SKILL_TYPE;
+}
+
+// Effects the feature applies to its own actor, as opposed to ones used on targets.
+function passiveEffects(item) {
+  const riders = item.getFlag?.("dnd5e", "riders.effect") ?? [];
+  return [...item.effects].filter((effect) =>
+    effect.transfer !== false && effect.type !== "enchantment" && !riders.includes(effect.id));
 }
 
 function queue(actor, operation) {
@@ -32,78 +47,108 @@ function report(error) {
   ui.notifications.error(game.i18n.format("THR.Equipped.Error", { error: error.message }));
 }
 
-async function showActiveIcons(actor, item) {
-  for (const effect of featureEffects(actor, item)) {
-    if (!effect.active || (effect.getFlag(MODULE_ID, ICON_OWNER) === item.id
-        && effect.showIcon === CONST.ACTIVE_EFFECT_SHOW_ICON.ALWAYS)) continue;
-    await effect.update({
-      showIcon: CONST.ACTIVE_EFFECT_SHOW_ICON.ALWAYS,
-      [`flags.${MODULE_ID}.${ICON_OWNER}`]: item.id
-    }, syncOption);
+async function syncEffects(item, equipped) {
+  const earnable = isEarnableSkill(item);
+  for (const effect of passiveEffects(item)) {
+    const owned = effect.getFlag(MODULE_ID, ICON_OWNER) === item.id;
+    const changes = {};
+    if (earnable && effect.disabled === equipped) changes.disabled = !equipped;
+    if (equipped && (earnable || !effect.disabled)
+        && (!owned || effect.showIcon !== CONST.ACTIVE_EFFECT_SHOW_ICON.ALWAYS)) {
+      changes.showIcon = CONST.ACTIVE_EFFECT_SHOW_ICON.ALWAYS;
+      changes[`flags.${MODULE_ID}.${ICON_OWNER}`] = item.id;
+    } else if (!equipped && owned) {
+      changes.showIcon = CONST.ACTIVE_EFFECT_SHOW_ICON.NEVER;
+      changes[`flags.${MODULE_ID}.-=${ICON_OWNER}`] = null;
+    }
+    if (Object.keys(changes).length) await effect.update(changes, syncOption);
   }
 }
 
-async function hideIcons(actor, itemId) {
-  const item = actor.items.get(itemId);
-  const effects = [...actor.effects, ...(item?.effects ?? [])];
-  for (const effect of effects) {
-    if (effect.getFlag(MODULE_ID, ICON_OWNER) !== itemId) continue;
-    await effect.update({
-      showIcon: CONST.ACTIVE_EFFECT_SHOW_ICON.NEVER,
-      [`flags.${MODULE_ID}.-=${ICON_OWNER}`]: null
-    }, syncOption);
-  }
-}
-
-export function equipSkill(actor, item) {
-  return queue(actor, async () => {
-    if (!actor.isOwner) throw new Error(game.i18n.localize("THR.Equipped.NoPermission"));
-    if (item?.type !== "feat" || item.parent !== actor || actor.items.get(item.id) !== item) {
-      throw new Error(game.i18n.localize("THR.Equipped.InvalidItem"));
-    }
-    if (markerFor(actor, item.id)) {
-      await showActiveIcons(actor, item);
-      return;
-    }
-    if (actor.effects.filter((effect) => effect.getFlag(MODULE_ID, MARKER)).length >= LIMIT) {
-      throw new Error(game.i18n.localize("THR.Equipped.Full"));
-    }
+async function syncPlaceholder(actor, item, equipped) {
+  const passives = passiveEffects(item);
+  // Equipping enables an Earnable Skill's passive; other features keep theirs as set.
+  const needed = equipped && (isEarnableSkill(item)
+    ? !passives.length
+    : !passives.some((effect) => !effect.disabled));
+  const [current, ...extra] = placeholders(actor, item.id);
+  for (const effect of extra) await effect.delete(syncOption);
+  if (!needed) {
+    if (current) await current.delete(syncOption);
+  } else if (!current) {
     const created = await actor.createEmbeddedDocuments("ActiveEffect", [{
       name: item.name,
       img: item.img,
       origin: item.uuid,
       showIcon: CONST.ACTIVE_EFFECT_SHOW_ICON.ALWAYS,
-      flags: { [MODULE_ID]: { [MARKER]: item.id } }
+      flags: { [MODULE_ID]: { [PLACEHOLDER]: item.id } }
     }], syncOption);
     if (!created?.length) throw new Error(game.i18n.localize("THR.Equipped.CreateFailed"));
-    await showActiveIcons(actor, item);
+  } else if (current.name !== item.name || current.img !== item.img) {
+    await current.update({ name: item.name, img: item.img }, syncOption);
+  }
+}
+
+// Make the actor's effects match its equipped list. Safe to run repeatedly.
+async function applyEquipment(actor) {
+  const equipped = equippedIds(actor);
+  // Saved first, because older placeholders may be removed below.
+  if (actor.getFlag(MODULE_ID, EQUIPPED) === undefined && equipped.length) {
+    await actor.setFlag(MODULE_ID, EQUIPPED, equipped);
+  }
+  for (const effect of placeholders(actor)) {
+    if (!actor.items.get(effect.getFlag(MODULE_ID, PLACEHOLDER))) await effect.delete(syncOption);
+  }
+  for (const item of [...actor.items]) {
+    if (item.type !== "feat") continue;
+    const isEquipped = equipped.includes(item.id);
+    await syncEffects(item, isEquipped);
+    await syncPlaceholder(actor, item, isEquipped);
+  }
+}
+
+export function syncEquippedSkills(actor) {
+  if (!actor?.isOwner || !SUPPORTED_ACTOR_TYPES.includes(actor.type)) return Promise.resolve();
+  return queue(actor, () => applyEquipment(actor));
+}
+
+function assertOwner(actor) {
+  if (!actor.isOwner) throw new Error(game.i18n.localize("THR.Equipped.NoPermission"));
+}
+
+export function equipSkill(actor, item) {
+  return queue(actor, async () => {
+    assertOwner(actor);
+    if (item?.type !== "feat" || item.parent !== actor || actor.items.get(item.id) !== item) {
+      throw new Error(game.i18n.localize("THR.Equipped.InvalidItem"));
+    }
+    const equipped = equippedIds(actor);
+    if (!equipped.includes(item.id)) {
+      if (equipped.length >= LIMIT) throw new Error(game.i18n.localize("THR.Equipped.Full"));
+      await actor.setFlag(MODULE_ID, EQUIPPED, [...equipped, item.id]);
+    }
+    await applyEquipment(actor);
   });
 }
 
 export function unequipSkill(actor, itemId) {
   return queue(actor, async () => {
-    if (!actor.isOwner) throw new Error(game.i18n.localize("THR.Equipped.NoPermission"));
-    await hideIcons(actor, itemId);
-    const marker = markerFor(actor, itemId);
-    if (marker) await marker.delete(syncOption);
+    assertOwner(actor);
+    await actor.setFlag(MODULE_ID, EQUIPPED, equippedIds(actor).filter((id) => id !== itemId));
+    await applyEquipment(actor);
   });
 }
 
-function actorAndItem(effect) {
-  const parent = effect.parent;
-  const actor = parent?.documentName === "Actor" ? parent : parent?.parent;
-  if (!SUPPORTED_ACTOR_TYPES.includes(actor?.type)) return {};
-  const item = parent?.documentName === "Item" ? parent
-    : actor.items.find((candidate) =>
-      effect.origin === candidate.uuid || effect.origin?.startsWith(`${candidate.uuid}.`));
-  return { actor, item };
+// The actor affected by a document change that this user made.
+function changedActor(document, options, userId) {
+  if (options?.thrEquippedSkillSync || userId !== game.user.id) return null;
+  const parent = document.parent;
+  return parent?.documentName === "Item" ? parent.parent : parent;
 }
 
-function synchronizeEffect(effect, options, userId) {
-  if (options?.thrEquippedSkillSync || userId !== game.user.id) return;
-  const { actor, item } = actorAndItem(effect);
-  if (!actor?.isOwner || !item || !markerFor(actor, item.id)) return;
-  queue(actor, () => showActiveIcons(actor, item)).catch(report);
+function onChange(document, options, userId) {
+  const actor = changedActor(document, options, userId);
+  if (actor) syncEquippedSkills(actor).catch(report);
 }
 
 function refresh(sheet) {
@@ -115,9 +160,8 @@ async function renderSection(sheet, html) {
   if (!SUPPORTED_ACTOR_TYPES.includes(actor?.type)) return;
   const root = html.querySelector('[data-application-part="features"]');
   if (!root || root.querySelector(".thr-equipped-skills")) return;
-  const skills = actor.effects
-    .map((effect) => actor.items.get(effect.getFlag(MODULE_ID, MARKER)))
-    .filter((item) => item?.type === "feat");
+  syncEquippedSkills(actor).catch(report);
+  const skills = equippedIds(actor).map((id) => actor.items.get(id));
   const content = await foundry.applications.handlebars.renderTemplate(
     `modules/${MODULE_ID}/templates/equipped-skills.hbs`,
     { skills, editable: actor.isOwner, count: skills.length, limit: LIMIT }
@@ -166,34 +210,20 @@ export function registerEquippedSkills() {
   Hooks.on("renderActorSheetV2", (sheet, html) => {
     renderSection(sheet, html).catch(report);
   });
-  Hooks.on("createActiveEffect", synchronizeEffect);
-  Hooks.on("updateActiveEffect", (effect, _changes, options, userId) => {
-    synchronizeEffect(effect, options, userId);
+  Hooks.once("ready", () => {
+    if (!game.users.activeGM?.isSelf) return;
+    for (const actor of game.actors) syncEquippedSkills(actor).catch(report);
   });
+  Hooks.on("createItem", (item, options, userId) => onChange(item, options, userId));
+  Hooks.on("updateItem", (item, _changes, options, userId) => onChange(item, options, userId));
+  Hooks.on("deleteItem", (item, options, userId) => onChange(item, options, userId));
+  Hooks.on("createActiveEffect", (effect, options, userId) => onChange(effect, options, userId));
+  Hooks.on("updateActiveEffect", (effect, _changes, options, userId) => onChange(effect, options, userId));
   Hooks.on("deleteActiveEffect", (effect, options, userId) => {
-    const itemId = effect.getFlag(MODULE_ID, MARKER);
-    const actor = effect.parent;
-    if (!itemId || options?.thrEquippedSkillSync || userId !== game.user.id
-        || actor?.documentName !== "Actor" || !actor.isOwner) return;
-    queue(actor, () => hideIcons(actor, itemId)).catch(report);
-  });
-  Hooks.on("updateItem", (item, changes, options, userId) => {
-    const actor = item.parent;
-    if (options?.thrEquippedSkillSync || userId !== game.user.id
-        || !actor?.isOwner || !markerFor(actor, item.id)) return;
-    queue(actor, async () => {
-      const marker = markerFor(actor, item.id);
-      if (!marker) return;
-      if ("name" in changes || "img" in changes) {
-        await marker.update({ name: item.name, img: item.img }, syncOption);
-      }
-      await showActiveIcons(actor, item);
-    }).catch(report);
-  });
-  Hooks.on("deleteItem", (item, options, userId) => {
-    const actor = item.parent;
-    if (options?.thrEquippedSkillSync || userId !== game.user.id
-        || !actor?.isOwner || !markerFor(actor, item.id)) return;
-    unequipSkill(actor, item.id).catch(report);
+    const actor = changedActor(effect, options, userId);
+    if (!actor) return;
+    // Deleting a placeholder by hand unequips its feature.
+    const itemId = effect.getFlag(MODULE_ID, PLACEHOLDER);
+    (itemId ? unequipSkill(actor, itemId) : syncEquippedSkills(actor)).catch(report);
   });
 }

@@ -9,7 +9,8 @@ globalThis.game = {
 const errors = [];
 globalThis.ui = { notifications: { error: (message) => errors.push(message) } };
 const hooks = {};
-globalThis.Hooks = { on: (name, fn) => { hooks[name] = fn; } };
+const addHook = (name, fn) => { hooks[name] = fn; };
+globalThis.Hooks = { on: addHook, once: addHook };
 globalThis.foundry = { applications: {
   handlebars: { renderTemplate: async (_path, context) => {
     rendered = context;
@@ -34,12 +35,9 @@ function makeActor(type = "character") {
   const actor = {
     type, documentName: "Actor", isOwner: true, uuid: `Actor.${type}`,
     items: collection(), effects: collection(),
-    *allApplicableEffects() {
-      yield* this.effects;
-      for (const item of this.items) {
-        yield* item.effects.filter((effect) => effect.transfers);
-      }
-    },
+    flags: {},
+    getFlag(_scope, key) { return this.flags[key]; },
+    async setFlag(_scope, key, value) { this.flags[key] = value; },
     async createEmbeddedDocuments(type, documents) {
       assert.equal(type, "ActiveEffect");
       return documents.map((data) => {
@@ -52,8 +50,8 @@ function makeActor(type = "character") {
   return actor;
 }
 
-function makeFeature(actor, id, type = "feat") {
-  const item = { id, name: id, img: `${id}.png`, uuid: `${actor.uuid}.Item.${id}`,
+function makeFeature(actor, id, type = "feat", subtype = "class") {
+  const item = { system: { type: { value: subtype } }, id, name: id, img: `${id}.png`, uuid: `${actor.uuid}.Item.${id}`,
     type, documentName: "Item", parent: actor, effects: collection() };
   actor.items.push(item);
   return item;
@@ -63,10 +61,12 @@ function makeEffect(parent, data = {}) {
   const flags = structuredClone(data.flags ?? {});
   return {
     parent, origin: data.origin, name: data.name, img: data.img,
-    showIcon: data.showIcon ?? 1, active: data.active ?? true, transfers: data.transfers ?? true,
+    showIcon: data.showIcon ?? 1, disabled: data.disabled ?? false, transfer: data.transfer ?? true,
+    changes: data.changes ?? [],
     getFlag: (scope, key) => flags[scope]?.[key],
     async update(changes) {
       if ("showIcon" in changes) this.showIcon = changes.showIcon;
+      if ("disabled" in changes) this.disabled = changes.disabled;
       for (const [key, value] of Object.entries(changes)) {
         if (key === `flags.${MODULE}.equippedSkillIcon`) {
           (flags[MODULE] ??= {}).equippedSkillIcon = value;
@@ -80,40 +80,90 @@ function makeEffect(parent, data = {}) {
   };
 }
 
-test("characters and NPCs equip features and show only already-active effects", async () => {
+const EARNABLE = "threeHousesRanksEarnableSkill";
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+function makeSkill(actor, id, ...effects) {
+  const item = makeFeature(actor, id, "feat", EARNABLE);
+  for (const data of effects) item.effects.push(makeEffect(item, data));
+  return item;
+}
+
+test("an Earnable Skill's own passive is toggled without adding a second effect", async () => {
   for (const type of ["character", "npc"]) {
     const actor = makeActor(type);
-    const item = makeFeature(actor, "skill");
-    const active = makeEffect(item);
-    const inactive = makeEffect(item, { active: false });
-    const itemOnly = makeEffect(item, { transfers: false });
-    const applied = makeEffect(actor, { origin: item.uuid });
-    const unrelated = makeEffect(actor, { origin: "Item.other" });
-    item.effects.push(active, inactive, itemOnly);
-    actor.effects.push(applied, unrelated);
+    const item = makeSkill(actor, "Reason Lv 3", { changes: ["dc+1"] }, { transfer: false });
+    const [passive, onTarget] = item.effects;
+    hooks.createItem(item, {}, "owner");
+    await settle();
+    assert.equal(passive.disabled, true);
 
     await equipSkill(actor, item);
-    const marker = actor.effects.find((effect) => effect.getFlag(MODULE, "equippedSkill") === item.id);
-    assert.equal(marker.showIcon, 2);
-    assert.equal(marker.name, item.name);
-    assert.equal(marker.img, item.img);
-    assert.equal(active.showIcon, 2);
-    assert.equal(applied.showIcon, 2);
-    assert.equal(inactive.showIcon, 1);
-    assert.equal(itemOnly.showIcon, 1);
-    assert.equal(unrelated.showIcon, 1);
-    await equipSkill(actor, item);
-    assert.equal(actor.effects.filter((effect) => effect.getFlag(MODULE, "equippedSkill")).length, 1);
+    assert.equal(passive.disabled, false);
+    assert.equal(passive.showIcon, 2);
+    assert.equal(actor.effects.length, 0);
+    assert.equal(onTarget.showIcon, 1);
 
     await unequipSkill(actor, item.id);
-    assert.equal(active.showIcon, 0);
-    assert.equal(applied.showIcon, 0);
-    assert.equal(inactive.showIcon, 1);
-    assert.equal(itemOnly.showIcon, 1);
-    assert.equal(unrelated.showIcon, 1);
-    assert.equal(actor.effects.includes(marker), false);
-    assert.equal(actor.items.get(item.id), item);
+    assert.equal(passive.disabled, true);
+    assert.equal(actor.effects.length, 0);
+    assert.deepEqual(passive.changes, ["dc+1"]);
+
+    passive.disabled = false;
+    hooks.updateActiveEffect(passive, {}, {}, "owner");
+    await settle();
+    assert.equal(passive.disabled, true);
   }
+});
+
+test("a skill without a passive gets an icon-only effect only while equipped", async () => {
+  const actor = makeActor();
+  const item = makeSkill(actor, "plain");
+  await equipSkill(actor, item);
+  await equipSkill(actor, item);
+  assert.equal(actor.effects.length, 1);
+  assert.equal(actor.effects[0].showIcon, 2);
+  assert.equal(actor.effects[0].name, item.name);
+  assert.equal(actor.effects[0].img, item.img);
+  assert.deepEqual(actor.effects[0].changes, []);
+
+  // A passive added later replaces the placeholder.
+  item.effects.push(makeEffect(item));
+  hooks.createActiveEffect(item.effects[0], {}, "owner");
+  await settle();
+  assert.equal(actor.effects.length, 0);
+  assert.equal(item.effects[0].showIcon, 2);
+  await unequipSkill(actor, item.id);
+  assert.equal(actor.effects.length, 0);
+});
+
+test("other features keep their effects' enabled state", async () => {
+  const actor = makeActor();
+  const item = makeFeature(actor, "classFeature");
+  item.effects.push(makeEffect(item));
+  const disabled = makeFeature(actor, "off");
+  disabled.effects.push(makeEffect(disabled, { disabled: true }));
+  await equipSkill(actor, item);
+  await equipSkill(actor, disabled);
+  assert.equal(item.effects[0].showIcon, 2);
+  assert.equal(disabled.effects[0].disabled, true);
+  assert.equal(actor.effects.length, 1);
+  await unequipSkill(actor, item.id);
+  await unequipSkill(actor, disabled.id);
+  assert.equal(item.effects[0].disabled, false);
+  assert.equal(item.effects[0].showIcon, 0);
+  assert.equal(actor.effects.length, 0);
+});
+
+test("a duplicate icon from the previous version is removed and the skill stays equipped", async () => {
+  const actor = makeActor();
+  const item = makeSkill(actor, "Reason Lv 3", {});
+  actor.effects.push(makeEffect(actor, { flags: { [MODULE]: { equippedSkill: item.id } } }));
+  hooks.updateItem(item, {}, {}, "owner");
+  await settle();
+  assert.equal(actor.effects.length, 0);
+  assert.deepEqual(actor.flags.equipped, [item.id]);
+  assert.equal(item.effects[0].disabled, false);
 });
 
 test("only owned features are accepted and the limit survives simultaneous requests", async () => {
@@ -129,19 +179,13 @@ test("only owned features are accepted and the limit survives simultaneous reque
   await assert.rejects(unequipSkill(actor, features[0].id), /NoPermission/);
 });
 
-test("newly activated effects become visible and deletion removes the marker", async () => {
+test("deleting an equipped feature removes its placeholder and frees the slot", async () => {
   const actor = makeActor();
   const item = makeFeature(actor, "skill");
   await equipSkill(actor, item);
-  const effect = makeEffect(item, { active: false });
-  item.effects.push(effect);
-  effect.active = true;
-  hooks.updateActiveEffect(effect, {}, {}, "owner");
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(effect.showIcon, 2);
-  actor.items.splice(actor.items.indexOf(item), 1);
+  actor.items.splice(0, 1);
   hooks.deleteItem(item, {}, "owner");
-  await new Promise((resolve) => setImmediate(resolve));
+  await settle();
   assert.equal(actor.effects.length, 0);
   assert.deepEqual(errors, []);
 });
@@ -154,24 +198,22 @@ test("retrying a partial equip repairs visibility without duplicating the marker
   const update = effect.update;
   effect.update = async () => { throw new Error("write failed"); };
   await assert.rejects(equipSkill(actor, item), /write failed/);
-  assert.equal(actor.effects.length, 1);
   effect.update = update;
   await equipSkill(actor, item);
-  assert.equal(actor.effects.length, 1);
+  assert.equal(actor.effects.length, 0);
   assert.equal(effect.showIcon, 2);
 });
 
-test("deleting an equipped marker manually hides the feature's effects", async () => {
+test("deleting a placeholder by hand unequips the feature", async () => {
   const actor = makeActor();
   const item = makeFeature(actor, "skill");
-  const effect = makeEffect(item);
-  item.effects.push(effect);
   await equipSkill(actor, item);
   const marker = actor.effects[0];
   await marker.delete();
   hooks.deleteActiveEffect(marker, {}, "owner");
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(effect.showIcon, 0);
+  await settle();
+  assert.deepEqual(actor.flags.equipped, []);
+  assert.equal(actor.effects.length, 0);
 });
 
 test("features section accepts drops and removes features without passing the drop to the sheet", async () => {
